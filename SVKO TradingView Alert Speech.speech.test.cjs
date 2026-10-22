@@ -6,6 +6,7 @@ const { webcrypto } = require('node:crypto');
 const { JSDOM } = require('jsdom');
 const source = fs.readFileSync(path.resolve(__dirname, process.argv[2] || 'SVKO TradingView Alert Speech.user.js'), 'utf8');
 const SETTINGS = 'svko-alert-speech:settings';
+const PANEL = 'svko-alert-speech:panel';
 const config = { apiKey: 'synthetic-test-key', voice: 'Kore', language: 'en' };
 const wait = () => new Promise(resolve => setTimeout(resolve, 2));
 async function until(check) { for (let i = 0; i < 150; i++) { if (check()) return; await wait(); } assert.fail('Timed out waiting for test state'); }
@@ -56,7 +57,7 @@ function environment(storage = new Map([[SETTINGS, config]]), options = {}) {
   }
   const start = () => w.__test.start();
   const stop = () => w.__test.stop();
-  const enable = () => { options.blockAudio = false; d.querySelector('#svko-alert-speech-status button').click(); };
+  const enable = () => { options.blockAudio = false; [...d.querySelectorAll('#svko-alert-speech-status button')].find(button => button.textContent === 'Enable audio').click(); };
   async function ready() { await until(() => status().includes('Speech enabled.')); }
   return { w, d, storage, requests, players, contexts, roots, reads, menus, status, alert, start, stop, enable, ready, close() { stop(); dom.window.close(); } };
 }
@@ -68,7 +69,7 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   for (const message of ['No markers', '[sound:soft-bell] Sound only', '[sound] Bare sound', '[sayings] Other word', '[say:en Missing bracket']) silent.alert(message);
   await until(() => silent.status().includes('Detected: 5'));
   assert.equal(silent.requests.length, 0); assert.equal(silent.players.length, 0); assert.equal(silent.contexts.length, 0);
-  assert.deepEqual(silent.reads, [SETTINGS]); silent.close();
+  assert.deepEqual(silent.reads, [PANEL, SETTINGS]); silent.close();
   pass('Alerts without a speech tag never access recordings, initialise audio or request speech');
   const mixed = environment(); await mixed.ready();
   mixed.alert('[sound:soft-bell] Price [say] crossed.'); await until(() => mixed.players.length === 1);
@@ -78,10 +79,22 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   removed.alert('Price crossed.'); removed.alert('[sound:soft-bell] Price crossed.');
   await until(() => removed.status().includes('Detected: 2'));
   assert.equal(removed.requests.length, 0); assert.equal(removed.players.length, 0); assert.equal(removed.contexts.length, 0);
-  assert.deepEqual(removed.reads, [SETTINGS]);
+  assert.deepEqual(removed.reads, [PANEL, SETTINGS]);
   removed.alert('[say] Price crossed.'); await until(() => removed.players.length === 1);
   assert.equal(removed.requests.length, 0); removed.close();
   pass('Both tags speak only the message, and removing say suppresses even an existing recording');
+  const hidden = environment(); await hidden.ready();
+  hidden.d.querySelector('[aria-label="Close debug panel"]').click();
+  hidden.alert('[say] Speech with the panel closed'); await until(() => hidden.players.length === 1);
+  assert.equal(hidden.d.getElementById('svko-alert-speech-status').hidden, true);
+  assert.ok([...hidden.storage.keys()].some(key => key.includes('audio:v1:')));
+  hidden.players[0].end(); hidden.alert('[say:bad_code] Invalid language');
+  await until(() => hidden.status().includes('Speech paused'));
+  assert.equal(hidden.d.getElementById('svko-alert-speech-status').hidden, true);
+  await hidden.menus.get('Show debug panel')();
+  assert.equal(hidden.d.getElementById('svko-alert-speech-status').hidden, false);
+  assert.match(hidden.status(), /Speech paused/); hidden.close();
+  pass('Closing the panel preserves speech and recording storage, and errors remain hidden until reopened');
   const e = environment(undefined, { blockAudio: true });
   await e.ready();
   e.alert('Price [say:sr] crossed the level.'); await wait(); assert.equal(e.requests.length, 0);
@@ -149,6 +162,7 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   const settings = environment(); settings.menus.get('Speech settings')();
   await until(() => settings.d.querySelector('iframe')?.contentDocument.querySelector('#feedback').textContent.includes('saved'));
   const form = settings.d.querySelector('iframe').contentDocument.querySelector('form');
+  settings.d.querySelector('[aria-label="Close debug panel"]').click();
   assert.equal(form.elements.model.value, 'google/gemini-3.8-flash-tts');
   form.elements.model.value = 'google/gemini-3.8-flash-lite-tts';
   assert.equal(form.elements.key.value, config.apiKey);
@@ -163,7 +177,8 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   form.dispatchEvent(new settings.w.Event('submit', { cancelable: true }));
   await until(() => !settings.d.querySelector('dialog'));
   assert.deepEqual(settings.storage.get(SETTINGS), { apiKey: config.apiKey, model: 'google/gemini-3.8-flash-lite-tts', language: 'sr', requestParameters: editedParameters });
-  assert.equal(settings.d.querySelector('dialog'), null); settings.close();
+  assert.equal(settings.d.querySelector('dialog'), null);
+  assert.equal(settings.d.getElementById('svko-alert-speech-status').hidden, true); settings.close();
   pass('Settings load the saved key, toggle visibility, preserve it when blank and save model, language and voice');
   const custom = environment(new Map([[SETTINGS, { ...config, model: 'openai/gpt-4o-mini-tts', voice: 'alloy' }]]));
   await custom.ready(); custom.alert('[say] A custom model'); await until(() => custom.players.length === 1);
@@ -185,6 +200,7 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   const preview = environment(); await preview.ready(); preview.menus.get('Speech settings')();
   await until(() => preview.d.querySelector('iframe')?.contentDocument.querySelector('#feedback').textContent.includes('saved'));
   const testForm = preview.d.querySelector('iframe').contentDocument.querySelector('form');
+  preview.d.querySelector('[aria-label="Close debug panel"]').click();
   testForm.elements.parameters.value = JSON.stringify({ voice: 'Charon', response_format: 'mp3' });
   const testButton = testForm.querySelector('#test-speech'); testButton.click();
   await until(() => preview.players.length === 1);
@@ -200,6 +216,7 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   preview.alert('[say] Saved preferences'); await until(() => preview.players.length === 3);
   assert.equal(JSON.parse(preview.requests[1].details.data).voice, 'Kore');
   assert.equal(JSON.parse(preview.requests[1].details.data).response_format, 'pcm');
+  assert.equal(preview.d.getElementById('svko-alert-speech-status').hidden, true);
   preview.close(); pass('Test uses unsaved fields and chosen format, reuses audio and restores saved preferences');
   const manualParameters = { response_format: 'wav', voice: 'custom-voice', speed: 1.1, provider: { options: { other: { language: '{{language}}', locale: '{{locale}}', instructions: 'Speak in {{locale}}.', nested: [true, 4, null] } } } };
   const manual = environment(new Map([[SETTINGS, { ...config, model: 'other/speech', requestParameters: manualParameters }]]), { manualResponse: true });

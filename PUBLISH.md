@@ -51,6 +51,12 @@ The permanent universal loader is documented in [SVKO Dev.md](SVKO%20Dev.md#perm
 
 ## Current publication: 2026-10-21
 
+### SVKO TradingView Alert Speech
+
+Version 0.2.2 was installed on 2026-10-21 through the existing connected vscode.dev editor. Full source readback after reloading the editor matched the repository, SHA-256 `7eb2b3e821b47d5c16a572dbc40781d5a318046b5046677ee13dbf00321aeafe`. Syntax, 15 detection scenarios, 23 speech scenarios and eight panel scenarios passed. Live production checks confirmed exactly one panel, dragging, resizing, identical geometry after reload, persistent closed state, reopening through Show debug panel and viewport constraints at 500 × 300. The default viewport was restored. The panel was left closed after verification. Settings and recordings were not edited or migrated. Hidden speech playback and error handling were checked with synthetic audio; no paid test request was made. The production script is enabled, the development file is empty and the universal development loader remains enabled and unchanged. No website publication was performed.
+
+### SVKO TradingView Watchlist
+
 Version `0.2.1` was installed on 2026-10-21 through the existing connected vscode.dev editor. Its complete source was copied back after reloading the editor and matched the repository, SHA-256 `5f147c4806368955fe313ee060c96f195c4130ea87c56dd4d6e958d1cb2cc7c4`. All 15 regression scenarios and the syntax check passed, including arbitrary TradingView paths, absent watchlists, late appearance, removal and reopening. Live development checks passed on `/markets/`, which `/symbols/` currently redirects to, and `/symbols/NASDAQ-AAPL/`. Closing and reopening the sidebar retained working badges. White regular prices matched the native Last value on hover and disappeared on exit, with a transparent background. Extended session calculations remain covered by the regression tests; no new live extended session check was performed during the regular session.
 
 After the development file was emptied and production re-enabled, fresh pages showed 38 badges on the symbol page and 44 on the chart, one badge per rendered row and exactly one stylesheet on each page. The production symbol page also passed the white hover price check. The universal development loader remains enabled and unchanged, and `SVKO Dev.user.js` is zero bytes. Website content and screenshots are deferred to a separate task.

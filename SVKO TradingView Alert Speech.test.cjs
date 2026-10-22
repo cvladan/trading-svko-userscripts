@@ -23,7 +23,7 @@ window.MutationObserver = class extends NativeObserver {
 window.GM_registerMenuCommand = (label, callback) => menus.set(label, callback);
 window.GM = { getValue: async () => ({}), setValue: async () => { throw Error('Unexpected storage write during detection'); } };
 // Expose lifecycle functions only inside the test instance.
-window.eval(source.replace(/\}\)\(\);\s*$/, 'window.__test = { start, stop };})();'));
+window.eval(source.replace(/\}\)\(\);\s*$/, 'window.__test = { start, stop, panelReady };})();'));
 const { start, stop } = window.__test;
 const list = document.getElementById('test-alerts');
 const panel = () => document.getElementById('svko-alert-speech-status');
@@ -48,9 +48,10 @@ let passed = 0;
 function pass(name) { passed++; console.log('PASS ' + name); }
 
 (async () => {
-  assert.equal(instances, 1); assert.ok(panel()); assert.deepEqual([...menus.keys()], ['Speech settings']);
+  await window.__test.panelReady;
+  assert.equal(instances, 1); assert.ok(panel()); assert.deepEqual([...menus.keys()], ['Speech settings', 'Show debug panel']);
   stop();
-  pass('Automatic startup with settings as the only menu command');
+  pass('Automatic startup with settings and debug panel menu commands');
   list.append(toast('Existing alert', '12:00:00'));
   const baseline = toast('', ''); list.append(baseline);
   start(); checkCount(0); assert.equal(instances, 1); assert.equal(targets[0], list.parentElement);
