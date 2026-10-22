@@ -49,7 +49,13 @@ The permanent universal loader is documented in [SVKO Dev.md](SVKO%20Dev.md#perm
 4. Preserve storage. Development and production have separate identities and settings, and publication does not authorize migrating or resetting them.
 5. Update the target guide, `SVKO Dev.md`, and this runbook with what actually completed. Distinguish a source save, a full source comparison, enabled state, and live production validation. Report any remaining user step clearly.
 
-## Current publication: 2026-10-21
+## Current publication: 2026-10-22
+
+### SVKO TradingView Alert Speech
+
+Version 0.2.3 was installed on 2026-10-22 through the existing connected vscode.dev editor. Full source readback after reloading the editor matched the repository, SHA-256 `ddcbe66bc2d2c4f530f4d6102b5deea9f3207ae109e5a678c18a39d7920f5bdd`. Syntax and all 58 scenarios passed. An isolated two tab browser harness confirmed one synthetic generation and one playback for a simultaneous duplicate using native Web Locks and localStorage. No paid verification request was made. Temporary verification state was removed. Both existing chart tabs were reloaded and each showed one production panel with speech enabled and the saved closed state. The production script and universal development loader are enabled; `SVKO Dev.user.js` is empty. Settings, recordings and panel preferences were preserved. Website publication and Git push were not requested.
+
+## Historical publication: 2026-10-21
 
 ### SVKO TradingView Alert Speech
 

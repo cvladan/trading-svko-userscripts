@@ -11,10 +11,26 @@ const config = { apiKey: 'synthetic-test-key', voice: 'Kore', language: 'en' };
 const wait = () => new Promise(resolve => setTimeout(resolve, 2));
 async function until(check) { for (let i = 0; i < 150; i++) { if (check()) return; await wait(); } assert.fail('Timed out waiting for test state'); }
 
+function coordination() {
+  const values = new Map(), locks = new Map();
+  return { values, locks: { request(name, callback) {
+    const next = (locks.get(name) || Promise.resolve()).then(callback);
+    locks.set(name, next.catch(() => {}));
+    return next;
+  } } };
+}
+
 function environment(storage = new Map([[SETTINGS, config]]), options = {}) {
   const dom = new JSDOM('<button data-name="toast-group-expand-button-alerts" aria-controls="alerts"></button><div role="log"><ul id="alerts"></ul></div>', { url: 'https://www.tradingview.com/chart/test/', runScripts: 'outside-only' });
   const w = dom.window, d = w.document, menus = new Map(), requests = [], players = [], contexts = [], roots = [], reads = [];
   Object.defineProperty(w, 'crypto', { value: webcrypto });
+  const shared = options.coordination || coordination();
+  Object.defineProperty(w.navigator, 'locks', { value: options.missingLocks ? undefined : shared.locks });
+  Object.defineProperty(w, 'localStorage', { value: {
+    getItem: key => shared.values.get(key) || null,
+    setItem: (key, value) => { if (options.failCoordination) throw new w.Error('Synthetic coordination failure'); shared.values.set(key, value); },
+  } });
+  w.Date.now = () => options.now ?? Date.now();
   w.TextEncoder = TextEncoder; w.TextDecoder = TextDecoder;
   w.GM_registerMenuCommand = (label, callback) => menus.set(label, callback);
   w.GM = {
@@ -64,7 +80,7 @@ function environment(storage = new Map([[SETTINGS, config]]), options = {}) {
 
 let passed = 0;
 function pass(name) { passed++; console.log('PASS ' + name); }
-(async () => {
+if (require.main === module) (async () => {
   const silent = environment(); await silent.ready();
   for (const message of ['No markers', '[sound:soft-bell] Sound only', '[sound] Bare sound', '[sayings] Other word', '[say:en Missing bracket']) silent.alert(message);
   await until(() => silent.status().includes('Detected: 5'));
@@ -259,3 +275,5 @@ function pass(name) { passed++; console.log('PASS ' + name); }
   pass('Bare say uses the saved default language, removes the tag and reuses explicit-language recordings');
   console.log(`${passed} speech scenarios passed.`);
 })().catch(error => { console.error(error); process.exitCode = 1; });
+
+module.exports = { environment, coordination, until, wait, SETTINGS, config };

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SVKO TradingView Alert Speech
 // @namespace    cvladan.com
-// @version      0.2.2
+// @version      0.2.3
 // @description  Speak TradingView alert messages and retain generated recordings locally.
 // @author       cvladan
 // @icon         https://static.tradingview.com/static/images/favicon.ico
@@ -40,6 +40,8 @@
   let lastAlert;
   const PREFIX = 'svko-alert-speech:';
   const MODEL = 'google/gemini-3.8-flash-tts';
+  const DUPLICATE_WINDOW = 3000;
+  let tabId;
   let panelState;
   let panelText = '';
   let panelWrite = Promise.resolve();
@@ -158,7 +160,7 @@
 
   function render() {
     if (!session) return;
-    show(`SVKO Alert Speech\nListening · Detected: ${count}\n${lastAlert ? `${lastAlert.message}\n${lastAlert.time}` : 'Waiting for a new alert.'}\n${session.error ? `Speech paused: ${session.error}\nCheck Speech settings or reload the chart to retry.` : session.notice}`);
+    show(`SVKO Alert Speech\nListening · Detected: ${count}\n${session.skipped ? `Duplicates skipped: ${session.skipped}\n` : ''}${lastAlert ? `${lastAlert.message}\n${lastAlert.time}` : 'Waiting for a new alert.'}\n${session.error ? `Speech paused: ${session.error}\nCheck Speech settings or reload the chart to retry.` : session.notice}`);
   }
 
   function language(code) {
@@ -293,6 +295,28 @@
     });
   }
 
+  async function claimAlert(active, spoken, receivedAt) {
+    // Explicit speech previews do not represent incoming alert events.
+    if (receivedAt === undefined) return true;
+    if (!navigator.locks?.request) throw new Error('This browser cannot coordinate speech between tabs.');
+    tabId ??= crypto.randomUUID();
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify([spoken.language, spoken.text])));
+    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+    return navigator.locks.request(PREFIX + 'claims:v1', () => {
+      if (active !== session) return false;
+      // localStorage provides a synchronous shared read inside the browser's exclusive lock.
+      const key = PREFIX + 'claims:v1';
+      const saved = JSON.parse(localStorage.getItem(key) || '[]');
+      if (!Array.isArray(saved)) throw new Error('The shared speech history is invalid.');
+      const claims = saved.filter(item => item && typeof item.hash === 'string' && typeof item.tab === 'string' && Number.isFinite(item.at));
+      if (claims.some(item => item.hash === hash && item.tab !== tabId && Math.abs(item.at - receivedAt) <= DUPLICATE_WINDOW)) return false;
+      claims.push({ hash, tab: tabId, at: receivedAt });
+      // Bound storage without expiring events that may still be waiting in another tab's queue.
+      localStorage.setItem(key, JSON.stringify(claims.slice(-256)));
+      return true;
+    });
+  }
+
   async function pump(active) {
     if (active !== session || active.busy || active.error || !active.config || !active.queue.length) return;
     if (!active.config.apiKey) {
@@ -313,7 +337,11 @@
     active.busy = true;
     try {
       while (active === session && active.queue.length) {
-        const spoken = phrase(active.queue.shift().message, active.config.language);
+        const event = active.queue.shift();
+        const spoken = phrase(event.message, active.config.language);
+        const claimed = await claimAlert(active, spoken, event.receivedAt);
+        if (active !== session) break;
+        if (!claimed) { active.skipped += 1; render(); continue; }
         const buffer = await recording(active, spoken);
         if (active !== session) break;
         active.notice = `Speaking: ${spoken.text}`; render();
@@ -482,6 +510,7 @@
       seen.set(item, alert.signature);
       // A toast already present but incomplete at Start is still part of the baseline.
       if (previous === null || previous === alert.signature) continue;
+      alert.receivedAt = Date.now();
       count += 1;
       lastAlert = alert;
       if (!session.error && /\[say(?::[^\]]*)?\]/i.test(alert.message)) {
@@ -528,7 +557,7 @@
   function start(config) {
     if (session && !session.error && (!log || log.isConnected)) return;
     stop();
-    const active = { queue: [], config: null, busy: false, error: '', notice: 'Loading speech settings…' };
+    const active = { queue: [], config: null, busy: false, skipped: 0, error: '', notice: 'Loading speech settings…' };
     session = active;
     observer ??= new MutationObserver(() => {
       if (log) scan();
