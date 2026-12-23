@@ -286,10 +286,10 @@ assert.equal(registrations, 1);
 console.log('PASS: exact accounting, funding and FX groups, transfers, incomplete values, London DST, filters, archive validation, deduplication, corrections, pagination and dormant normal-page startup.');
 
 const exportHeaders = ['Transaction Date','Serial','Action','Description','Amount','Open date','Opening','Closing','P/L','Status','Balance','Currency'];
-function exportCSV(rows) {
-  const quote = value => '"' + String(value ?? '').replace(/"/g, '""') + '"';
-  return [exportHeaders.join(','), ...rows.map(r => [r.TransactionDate, r.RefID, r.Action, r.Description, r.Amount, r.OpenPeriod,
-    r.OpenPrice || '0.000000', r.ClosePrice || '0.000000', r.ProfitLoss, r.DepWithStatus || '', r.Balance, r.Currency].map(quote).join(','))].join('\r\n');
+function exportCSV(rows, separator = ',', excel = false, newline = '\r\n') {
+  const quote = value => (excel ? '=' : '') + '"' + String(value ?? '').replace(/"/g, '""') + '"';
+  return [(excel ? exportHeaders.map(quote) : exportHeaders).join(separator), ...rows.map(r => [r.TransactionDate, r.RefID, r.Action, r.Description, r.Amount, r.OpenPeriod,
+    r.OpenPrice || '0.000000', r.ClosePrice || '0.000000', r.ProfitLoss, r.DepWithStatus || '', r.Balance, r.Currency].map(quote).join(separator))].join(newline);
 }
 const parsedExport = parseBrokerExport('\uFEFF' + exportCSV(fixtures));
 assert.equal(parsedExport.length, fixtures.length);
@@ -297,6 +297,21 @@ assert.equal(reconcile(fixtures.map(entry), parsedExport, key).status, 'matched'
 const cash = raw('Funding Charges','-0.08','USD','Quoted "name", with\na newline',{OpenPrice:'',ClosePrice:''});
 assert.equal(parseBrokerExport(exportCSV([cash]))[0].Description, cash.Description);
 assert.equal(reconcile([entry(cash)], parseBrokerExport(exportCSV([cash])), key).status, 'matched');
+// Windows exports use tab separators and Excel text wrappers, including in the header.
+const windowsCash = { ...cash, Description: 'Quoted "name", with\ta tab\r\nand a newline', RefID: '000123' };
+for (const newline of ['\r\n', '\n', '\r']) for (const bom of ['', '\uFEFF']) for (const [separator, excel] of [[',', false], ['\t', false], ['\t', true]]) {
+  const parsed = parseBrokerExport(bom + exportCSV([windowsCash], separator, excel, newline) + newline);
+  assert.equal(parsed[0].Description, windowsCash.Description);
+  assert.equal(parsed[0].RefID, '000123');
+  assert.equal(reconcile([entry(windowsCash)], parsed, key).status, 'matched');
+}
+const windowsExport = exportCSV([windowsCash], '\t', true);
+assert.throws(() => parseBrokerExport(windowsExport.slice(0, -1)), /Truncated/);
+assert.throws(() => parseBrokerExport(windowsExport.replace('="000123"', '="000123"oops')), /Malformed.*row 2.*column 2/);
+assert.throws(() => parseBrokerExport(windowsExport.replace('="000123"', '=SUM(1,2)')), /reference/);
+assert.throws(() => parseBrokerExport(windowsExport.replace('="Serial"', '="Currency"')), /columns/);
+assert.throws(() => parseBrokerExport(windowsExport.replace('\t="Currency"', ',="Currency"')), /columns/);
+assert.throws(() => parseBrokerExport(exportCSV([cash, cash], '\t', true)), /Duplicate/);
 const formatting = { ...parsedExport[0], TransactionDate:'10/09/2026 22:01:36', OpenPrice:'100.000000', Amount:'1.0000' };
 assert.equal(reconcile([entry(fixtures[0])],[formatting],key).status,'matched');
 const changedExport = parsedExport.map(r=>({...r}));
@@ -317,10 +332,10 @@ assert.equal(mergeBatch(initial.writes,[correction]).revisions[0].details[0].fie
 console.log('PASS: complete export comparison by reference and field, offsetting monetary errors, missing records, numeric/date formatting, multiline CSV and malformed exports.');
 
 // Exercise the actual importer against in-memory GM storage and a paginated broker.
-async function checkImports() {
+async function checkImports(platform, encoding) {
   const source = fs.readFileSync(path.join(__dirname, filename), 'utf8');
   const store = {}, requests = [];
-  let recordWrites = 0, failRecordWrite = Infinity, failPage = -1, exportRows = fixtures.slice(0,3), exportFailure = false, exportRequests = 0;
+  let recordWrites = 0, failRecordWrite = Infinity, failPage = -1, exportRows = fixtures.slice(0,3), exportFailure = false, exportRequests = 0, malformedExport = false;
   const notifications = [];
   const prefix = 'svko-stats:', accountKey = prefix + 'account:' + key;
   const gm = {
@@ -343,14 +358,17 @@ async function checkImports() {
     module: testModule, GM: gm, Intl, Date, console, TextDecoder, Uint8Array, crypto: require('node:crypto').webcrypto, AbortSignal,
     location: testLocation,
     document: { getElementById: () => ({ textContent: accountLabel }) },
-    navigator: { locks: { request: async (_, __, callback) => callback({}) } },
+    navigator: { platform, locks: { request: async (_, __, callback) => callback({}) } },
     fetch: async (url, options) => {
       if (url.startsWith('/GetTransactionHistoryCSVFile.aspx?')) {
         exportRequests++;
         assert.ok(url.includes('days=-1&transType=1'));
         assert.equal(url.includes('&currency='), testLocation.origin.includes('platform-cfd'));
+        assert.ok(url.endsWith('&platform=' + platform));
         if (exportFailure) return { ok: false, status: 502 };
-        const buffer = Buffer.from('\uFEFF' + exportCSV(exportRows), 'utf16le');
+        const text = exportCSV(exportRows, platform === 'Win32' ? '\t' : ',', platform === 'Win32');
+        const buffer = Buffer.from('\uFEFF' + (malformedExport ? text.slice(0, -1) : text), encoding === 'utf16be' ? 'utf16le' : encoding);
+        if (encoding === 'utf16be') buffer.swap16();
         return { ok: true, arrayBuffer: async () => buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) };
       }
       assert.equal(url, '/UTSAPI.asmx/' + (testLocation.origin.includes('platform-cfd') ? 'GetTransactionHistoryByCurrency' : 'GetTransactionHistory'));
@@ -487,8 +505,34 @@ async function checkImports() {
   assert.equal(store[prefix+'account:'+spreadKey].verification.status,'pending');
   assert.throws(() => api.validateArchive({ ...spreadBackup, accounts: [{ ...spreadBackup.accounts[0], source: 'trade-nation-cfd' }] }), /account/);
   assert.throws(() => api.validateArchive({ ...spreadBackup, accounts: [{ ...spreadBackup.accounts[0], baseCurrency: 'GBP' }] }), /USD/);
+  // A failed first check retains the records; a corrected export completes the baseline.
+  for (const k of Object.keys(store)) delete store[k];
+  testLocation.origin = 'https://platform-cfd.tradenation.com'; accountLabel = 'Account ID 100 CFD USD';
+  exportRows = fixtures.slice(0, 3); requests.length = 0; malformedExport = true;
+  const failedBaseline = await api.pullData('incremental');
+  assert.equal(failedBaseline.verification.status, 'failed');
+  assert.match(failedBaseline.verification.error, /Truncated/);
+  assert.equal(store[accountKey].completedAt, undefined);
+  assert.equal((await api.readArchive()).records.length, 3);
+  assert.ok(requests.every(r => r.days === -1));
+  const baselineWrites = recordWrites;
+  malformedExport = false;
+  assert.equal((await api.pullData('incremental')).verification.status, 'matched');
+  assert.equal(store[accountKey].fullHistory, true);
+  assert.equal(store[accountKey].incomplete, false);
+  assert.equal(recordWrites, baselineWrites);
+  requests.length = 0;
+  assert.equal((await api.pullData('incremental')).verification.status, 'matched');
+  assert.ok(requests.every(r => r.days > 0));
+  assert.ok((await api.readArchive()).audit.some(a => a.status === 'failed' && !a.reviewed));
+  console.log(`PASS: ${platform} ${encoding} export decoding, first-pull failure recovery and subsequent incremental collection.`);
   console.log('PASS: Spread endpoint and payload, USD identity guards, separate CFD and Spread archives with equal account IDs and references, incremental deduplication and combined backup validation.');
   console.log('PASS: automatic whole-export checks, historical differences, failed-check status, persistent changes and notifications.');
   console.log('PASS: real import flow, explicit first-pull period, no redundant record writes, partial failures, coverage gaps, resumable JSON import and round-trip backup.');
 }
-checkImports().catch(error => { console.error(error); process.exitCode = 1; });
+
+(async () => {
+  for (const [platform, encoding] of [['Win32', 'utf16le'], ['MacIntel', 'utf16le'], ['Win32', 'utf16be'], ['MacIntel', 'utf8']]) {
+    await checkImports(platform, encoding);
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

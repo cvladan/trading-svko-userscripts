@@ -49,7 +49,15 @@ The permanent universal loader is documented in [SVKO Dev.md](SVKO%20Dev.md#perm
 4. Preserve storage. Development and production have separate identities and settings, and publication does not authorize migrating or resetting them.
 5. Update the target guide, `SVKO Dev.md`, and this runbook with what actually completed. Distinguish a source save, a full source comparison, enabled state, and live production validation. Report any remaining user step clearly.
 
-## Current publication: 2026-10-22
+## Current internal installation: 2026-10-23
+
+### SVKO Trading Statistics
+
+The installed 0.5.1 script completed the full CFD import on Windows at 01:06:31 Europe/Budapest: 5,622 local records, 5,622 broker records and zero differing references. The baseline was marked complete and all four earlier warnings remained available for review. Incremental recovery is covered by the synthetic importer tests; the subsequent live reload could not be instrumented because the browser integration reported a paused document response.
+
+Version 0.5.1 was saved through the connected vscode.dev editor in the existing Windows Edge profile. Full source readback after reloading the editor matched the repository after normalising clipboard line endings, SHA-256 (LF) `0818f486deec5db96400cb9dc0eccde11168e0dfaf501a500c08bf1ad57fa274`. The installed 0.5.0 source differed only in the parser and version; its parser reproduced the reported Windows error on a live broker export. The fixed parser matched all 12 fields across 5,622 records in both Windows and macOS responses. Syntax and the complete synthetic checks passed. The active Web Recorder development file and installed universal loader were not changed by this task. No website publication or Git push was performed.
+
+## Historical publication: 2026-10-22
 
 ### SVKO Trading Statistics
 

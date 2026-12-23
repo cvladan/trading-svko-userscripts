@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SVKO Trading Statistics
 // @namespace    cvladan.com
-// @version      0.5.0
+// @version      0.5.1
 // @description  Archive Trade Nation CFD and Spread transactions and open trading statistics from any page.
 // @author       cvladan
 // @match        https://*/*
@@ -35,7 +35,7 @@
     'trade-nation-cfd': { origin: 'https://platform-cfd.tradenation.com', label: 'CFD', method: 'GetTransactionHistoryByCurrency' },
     'trade-nation-spread': { origin: 'https://platform.tradenation.com', label: 'Spread', method: 'GetTransactionHistory' },
   };
-  const VERSION = '0.5.0';
+  const VERSION = '0.5.1';
   const PREFIX = 'svko-stats:';
   const CATEGORIES = ['Trade P/L', 'Funding charges', 'Funding received', 'Dividends', 'Subscriptions', 'Commissions', 'Other adjustments'];
   let panel = null, activeJob = null, Plot = null;
@@ -347,22 +347,29 @@
   function parseBrokerExport(text) {
     const rows = []; let row = [], field = '', quoted = false, endedQuote = false;
     text = text.replace(/^\uFEFF/, '');
+    // The broker's Windows export uses tabs and Excel text wrappers (="value").
+    // Select the format from the complete known header, never from the local OS or field contents.
+    const header = text.split(/\r\n|\r|\n/, 1)[0];
+    const validHeaders = values => values.length === Object.keys(EXPORT_FIELDS).length && new Set(values).size === values.length && values.every(h => Object.hasOwn(EXPORT_FIELDS, h));
+    const separator = [',', '\t'].find(candidate => validHeaders(header.split(candidate).map(h => h.replace(/^(?:=)?"((?:[^"]|"")*)"$/, (_, value) => value.replace(/""/g, '"')))));
+    if (!separator) throw Error('Unexpected broker export columns. Verification was not performed.');
     for (let i = 0; i < text.length; i++) {
       const c = text[i];
       if (quoted) {
         if (c === '"' && text[i + 1] === '"') { field += '"'; i++; }
         else if (c === '"') { quoted = false; endedQuote = true; }
         else field += c;
-      } else if (c === ',' || c === '\r' || c === '\n') {
+      } else if (c === separator || c === '\r' || c === '\n') {
         row.push(field); field = ''; endedQuote = false;
-        if (c !== ',') { if (row.some(v => v !== '')) rows.push(row); row = []; if (c === '\r' && text[i + 1] === '\n') i++; }
-      } else if (c === '"' && !field && !endedQuote) quoted = true;
-      else { if (endedQuote || c === '"') throw Error('Malformed quoted field in broker export.'); field += c; }
+        if (c !== separator) { if (row.some(v => v !== '')) rows.push(row); row = []; if (c === '\r' && text[i + 1] === '\n') i++; }
+      } else if (separator === '\t' && c === '=' && text[i + 1] === '"' && !field && !endedQuote) { quoted = true; i++; }
+      else if (c === '"' && !field && !endedQuote) quoted = true;
+      else { if (endedQuote || c === '"') throw Error(`Malformed quoted field in broker export at row ${rows.length + 1}, column ${row.length + 1}.`); field += c; }
     }
     if (quoted) throw Error('Truncated quoted field in broker export.');
     if (field || row.length || endedQuote) { row.push(field); rows.push(row); }
     const headers = rows.shift();
-    if (!headers || headers.length !== Object.keys(EXPORT_FIELDS).length || new Set(headers).size !== headers.length || headers.some(h => !Object.hasOwn(EXPORT_FIELDS, h))) throw Error('Unexpected broker export columns. Verification was not performed.');
+    if (!headers || !validHeaders(headers)) throw Error('Unexpected broker export columns. Verification was not performed.');
     const references = new Set(), clock = brokerClock();
     return rows.map(values => {
       if (values.length !== headers.length) throw Error('Truncated row in broker export.');

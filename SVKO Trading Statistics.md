@@ -1,6 +1,6 @@
 # SVKO Trading Statistics
 
-Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.0`.
+Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.1`.
 
 ## Open statistics
 
@@ -61,6 +61,17 @@ Each row offers automatic, manually internal and manually external classificatio
 ## Automatic broker comparison
 
 After every broker pull, the script requests the broker's complete available transaction export through `GetTransactionHistoryCSVFile.aspx`, using `days=-1` and `transType=1`. CFD includes its empty currency filter; Spread omits that parameter as its native export does. Both exports use the same 12 fields. This is an additional read-only request, independent of the paginated history request. The file is decoded and compared in memory; it is not saved as a download.
+
+**Windows and macOS export formats.** Trade Nation returns a different transaction export depending on the platform requested by the browser, even when using Edge on both operating systems:
+
+- **macOS:** fields are separated by commas (CSV).
+- **Windows:** fields are separated by tabs (TSV), with each value wrapped as `="value"`, including the column headings.
+
+Version 0.5.1 recognises both formats automatically from the export header. No manual conversion or operating-system setting is needed. This difference applies to the broker export used for verification. **Export JSON archive** and **Import JSON archive** use the same format on Windows and macOS, so backups can be transferred in either direction.
+
+The parser supports UTF-8 and BOM-marked UTF-16, CRLF/LF/CR record endings, escaped quotes and quoted embedded separators or newlines. Excel text wrappers are read as literal strings, never executed. Unknown columns, malformed or truncated fields, duplicate references and invalid values still fail verification; malformed field errors identify the row and column.
+
+Before version 0.5.1, the Windows export failed at its quoted header after transaction collection had finished. Saved records were retained, but a failed first check left no completed baseline, so the next default pull requested all history again. After updating, one successful full pull completes that baseline and subsequent default pulls use the incremental overlap. Reviewing a warning keeps it in the history.
 
 The check compares every reference in both directions and every shared field: transaction date, reference, action, description, quantity, opening date, opening price, closing price, P/L, deposit/withdrawal status, balance and currency. Date formatting and insignificant decimal zeros are normalised. For cash entries, the API's blank prices equal the export's zero prices. Control totals include all postings and conversion legs in each original currency. A matching total alone is insufficient: offsetting errors in two records still fail the field comparison.
 
@@ -126,6 +137,10 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Use the existing browser profile for live checks. Browser URL policy blocks on extension pages must not be bypassed. If publication is blocked, retain the working development source and report the remaining manual production installation step.
 
 ## Validation and publication status
+
+Version `0.5.1` fixes the Windows broker export parser. On 2026-10-23, read-only requests for `Win32` and `MacIntel` on the same signed-in CFD account returned UTF-16LE exports with different separators and text wrappers. The installed 0.5.0 parser reproduced the reported error on the Windows response and accepted the macOS response. The corrected parser read 5,622 records from each response; all 12 shared fields matched with zero differing records. No live export or transaction data was saved to the repository. Syntax and the complete synthetic Node checks passed, including both broker importers, Windows/macOS formats, UTF-8/UTF-16LE/UTF-16BE decoding, embedded quotes/tabs/newlines, invalid exports, failed-first-check recovery, retained warnings and the transition to incremental pulls. The active Web Recorder development source and universal loader were preserved; this correction was tested directly without repurposing their development slot.
+
+The complete 0.5.1 source was saved through vscode.dev in the existing Windows Edge profile. Full readback after reloading the editor matched the repository after normalising clipboard line endings, SHA-256 (LF) `0818f486deec5db96400cb9dc0eccde11168e0dfaf501a500c08bf1ad57fa274`. The installed script then completed its full production CFD pull: 5,622 local records matched 5,622 broker records with zero differing references at 01:06:31 Europe/Budapest. The initial baseline was marked complete, and the four earlier warning entries were retained for review. The task did not migrate or clear storage, publish the website or push to Git.
 
 Version `0.5.0` adds adjacent second FX matching, a shared movable JSON popover, automatic scrolling to Calendar and Costs drilldowns, and the persistent **Show trades only** preference. Syntax and the complete synthetic Node checks pass, including ambiguous matches, account and day isolation, missing conversion amounts and preference backup restoration. An isolated browser harness with synthetic records verified scrolling, pagination reset, filtering, dragging, copying exact JSON, replacing the reference, outside click dismissal, Escape and Transfers. The existing production archive was exported before changes and checked locally without modifying source records: all 48 unresolved postings formed three complete conversion groups, adding USD 1.12 in funding charges. Every previously attributed event remained unchanged. Version 0.5.0 was saved through the connected vscode.dev editor on 2026-10-22. Full source readback after reloading the editor matched the repository, SHA-256 `29f065e38d59f1bceb328dcbaba115738148a55a0c031f57d3c854ddebbc2359`. After the saved source comparison, `SVKO Dev.user.js` was emptied to zero bytes. The universal loader was not edited. The user re-enabled the production entry after browser URL policy blocked extension controls. A fresh production page then showed exactly one panel with the real archive and no unresolved-posting warning. October now includes USD 122.72 in adjustments and USD 698.14 net; 14 October includes the previously omitted USD 0.42 charge. Calendar and Costs automatically scrolled to their drilldowns. The saved trades-only filter reduced 20 October from 58 postings to seven trades, carried over to Costs (81 Berkshire trades), and remained enabled after a page reload. Production JSON checks confirmed one movable popover, reference replacement at the retained position, successful copy status, outside-click dismissal and Escape without closing the main panel, plus reuse in Transactions and Transfers. Raw records were not edited; only the requested trades-only preference was saved. The empty development file executes no code, and the universal loader remains unchanged. No website publication or Git push was performed.
 
