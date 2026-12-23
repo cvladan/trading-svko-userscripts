@@ -1,6 +1,6 @@
 # SVKO Trading Statistics
 
-Production [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js) remains at `0.5.8`. Development [SVKO Dev.user.js](SVKO%20Dev.user.js) contains `0.6.0` for review. Each entry has its own archive. With both active, the original bookmark opens two overlays. Closing the top one reveals the other.
+Production [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js) and [SVKO Dev.user.js](SVKO%20Dev.user.js) both contain version `0.6.0`. The user kept both entries active for continued development. Each has its own archive and preferences. Both bookmarks launch two panels when both entries are enabled. Close the top panel to access the other archive.
 
 The userscript entry uses the official Trade Nation 32 px favicon: `https://tradenation.com/favicon-32x32.png`.
 
@@ -16,11 +16,11 @@ The archive belongs to this userscript's Tampermonkey storage and is shared acro
 
 Charts and JSON imports require an HTTPS page for the browser's cryptographic and locking APIs. HTTP pages still offer the menu and stored tables. A page's content security policy may prevent chart execution; the panel reports the error. Opening the same archive on another HTTPS page is supported.
 
-### Full tab mode in development version 0.6.0
+### Full tab mode
 
 [Open Trading Statistics in a full tab](https://trading.cvladan.com/#svko-trading-statistics-full). Bookmark this address or load another trusted HTTPS page with `#svko-trading-statistics-full`. The script checks the exact fragment at page load. Reload if the page was already open and only its fragment changed. The original `#svko-trading-statistics` bookmark and menu command still open the overlay.
 
-Use the four corners beside Close to fill the current tab. The same panel covers the page edge to edge. Its charts resize and the Transactions table uses more of the available height. **Restore overlay** shrinks the panel on the current page. Both actions preserve the active view, filters, open drilldown and unsaved settings. Close or Escape dismisses the panel and reveals the host page. Resizing leaves the address unchanged, so reloading follows the original bookmark.
+Use the four corners beside Close to fill the current tab. The same panel covers the page edge to edge. Its charts resize and the Transactions table uses more of the available height. **Restore overlay** shrinks the panel on the current page. Both actions preserve the active view, filters, open drilldown and unsaved settings. Close or Escape dismisses the current panel. The host page is visible once all panels are closed. Resizing leaves the address unchanged, so reloading follows the original bookmark.
 
 In **Settings → Full tab**, enter a trusted **Full tab URL** such as `https://example.com/` without credentials, query parameters or a fragment. Choose **Save preferences** to update the direct link. The default is `https://trading.cvladan.com/`. Enable **Open in a new tab when expanding** to open that address in a new tab and leave the original overlay in place. By default the icon expands in place. Both preferences are included in JSON backups.
 
@@ -159,7 +159,9 @@ The USD Spread platform uses the same monetary fields, action names and London t
 
 ## Validation and publication status
 
-On 2026-12-23 the 0.6.0 development candidate passed syntax and synthetic checks, including invalid destinations, preference backups, local view transfer, expiry, fixed URLs and frame guards. Production 0.5.8 passed its existing checks. Edge showed one full tab panel at 1710 × 921 and 390 × 810. The chart width followed the panel, Calendar retained the selected month in both modes and in a new tab, and Close revealed the host page. The old bookmark still opened two overlays with both entries enabled. The temporary viewport was reset and the new tab preference returned to off. Production installation awaits user confirmation. Run `node 'SVKO Trading Statistics.test.cjs' 'SVKO Dev.user.js'` for the candidate.
+On 2026-12-23, version `0.6.0` was saved through the connected vscode.dev editor in Edge. After reloading the workspace and reopening the production entry, its complete source matched both repository files. All 30 synthetic checks passed for both files. The direct link opened two full tab panels. Closing the first exposed the second, which returned to the overlay and expanded again. The user requested that SVKO Dev remain populated. Both archives and the universal loader were retained.
+
+On 2026-12-23 the 0.6.0 development candidate passed syntax and synthetic checks, including invalid destinations, preference backups, local view transfer, expiry, fixed URLs and frame guards. Production 0.5.8 passed its existing checks. Edge showed one full tab panel at 1710 × 921 and 390 × 810. The chart width followed the panel, Calendar retained the selected month in both modes and in a new tab, and Close revealed the host page. The old bookmark still opened two overlays with both entries enabled. The temporary viewport was reset and the new tab preference returned to off. The user subsequently approved production installation.
 
 On 2026-12-23, the complete version `0.5.8` was copied into the production repository file and saved to the existing Tampermonkey entry through vscode.dev in Edge. After the editor reloaded, the entire installed source matched both local files, SHA-256 (LF) `6ab700a2cf3e37263aa3144fedf52aaae1b36af560cb73892a3e9a5b3a3a30da`. Syntax and synthetic tests passed. Both entries opened panels on the same page. Data showed the empty state in one and **Del** and **Del all** beside existing warnings in the other. No live warnings were deleted. The user explicitly requested that the development file stay populated. The universal loader and separate archives were left intact.
 

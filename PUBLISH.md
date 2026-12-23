@@ -53,6 +53,8 @@ The permanent universal loader is documented in [SVKO Dev.md](SVKO%20Dev.md#perm
 
 ### SVKO Trading Statistics
 
+The user approved version `0.6.0` on 2026-12-23. The existing production entry was saved through vscode.dev in Edge. Full readback after reloading the workspace matched both repository files, SHA-256 (LF) `970bf558496f71ca3f76611dd066b0e9f57a05c8ec8493fab9bf63299c72d864`. Syntax and all 30 synthetic checks passed for both copies. A fresh full tab link opened two panels. After closing the top panel, the other switched to overlay and back. The user requested keeping the complete development file for further changes. Both entries remained active with separate archives. No loader changes, archive migration or website publication took place.
+
 On 2026-12-23, the complete version `0.5.8` was copied into the production repository file and saved to the existing Tampermonkey entry through vscode.dev in Edge. After the editor reloaded, the entire installed source matched both local files, SHA-256 (LF) `6ab700a2cf3e37263aa3144fedf52aaae1b36af560cb73892a3e9a5b3a3a30da`. Syntax and synthetic tests passed. Both entries opened panels on the same page. Data showed the empty state in one and **Del** and **Del all** beside existing warnings in the other. No live warnings were deleted. The user explicitly requested that the development file stay populated. The universal loader and separate archives were left intact.
 
 ## Historical publication: 2026-10-23

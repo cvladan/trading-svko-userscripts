@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SVKO Trading Statistics
 // @namespace    cvladan.com
-// @version      0.5.8
+// @version      0.6.0
 // @description  Archive Trade Nation CFD and Spread transactions and open trading statistics from any page.
 // @author       cvladan
 // @icon         https://tradenation.com/favicon-32x32.png
@@ -36,8 +36,10 @@
     'trade-nation-cfd': { origin: 'https://platform-cfd.tradenation.com', label: 'CFD', method: 'GetTransactionHistoryByCurrency' },
     'trade-nation-spread': { origin: 'https://platform.tradenation.com', label: 'Spread', method: 'GetTransactionHistory' },
   };
-  const VERSION = '0.5.8';
+  const VERSION = '0.6.0';
   const PREFIX = 'svko-stats:';
+  const OVERLAY = '#svko-trading-statistics', FULL_TAB = OVERLAY + '-full';
+  const VIEWS = ['Overview', 'Calendar', 'Transactions', 'Costs', 'Transfers', 'Data', 'Settings'];
   const CATEGORIES = ['Trade P/L', 'Funding charges', 'Funding received', 'Dividends', 'Subscriptions', 'Commissions', 'Other adjustments'];
   let panel = null, activeJob = null, Plot = null;
 
@@ -278,12 +280,24 @@
     if (!account || !Object.hasOwn(BROKERS, account.source) || !/^\d{1,30}$/.test(String(account.id)) || account.key !== account.source + ':' + account.id) throw Error('Unsupported or invalid account.');
   }
 
+  function fullTabURL(value) {
+    const message = 'Enter an HTTPS page URL without credentials, query parameters or a fragment.';
+    if (typeof value !== 'string' || !/^https:\/\/[^/]/i.test(value) || /[\\\s?#]/.test(value)) throw Error(message);
+    let url;
+    try { url = new URL(value); } catch { throw Error(message); }
+    if (url.username || url.password) throw Error(message);
+    return url.href;
+  }
+
   function preferences(value = {}) {
     const settings = { weekStart: value.weekStart ?? 0, zone: value.zone || '', reminderDays: value.reminderDays ?? 3, usdSymbol: value.usdSymbol ?? '$', period: value.period ?? '30', account: value.account ?? '', gainThreshold: value.gainThreshold ?? 60, lossThreshold: value.lossThreshold ?? 40 };
     settings.sourceSize = value.sourceSize == null ? null : { width: value.sourceSize.width, height: value.sourceSize.height };
     if (settings.sourceSize && (Array.isArray(value.sourceSize) || !Object.values(settings.sourceSize).every(size => typeof size === 'number' && Number.isFinite(size) && size > 0 && size <= 10000))) throw Error('Invalid saved JSON window size.');
     settings.tradesOnly = value.tradesOnly ?? false;
     if (typeof settings.tradesOnly !== 'boolean') throw Error('Invalid trades only preference.');
+    settings.fullTabURL = value.fullTabURL == null ? 'https://trading.cvladan.com/' : fullTabURL(value.fullTabURL);
+    settings.openInNewTab = value.openInNewTab ?? false;
+    if (typeof settings.openInNewTab !== 'boolean') throw Error('Invalid new tab preference.');
     settings.calendarMonth = value.calendarMonth ?? '';
     if (typeof settings.calendarMonth !== 'string' || settings.calendarMonth && !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(settings.calendarMonth)) throw Error('Invalid saved calendar month.');
     const overrides = value.transferOverrides ?? {};
@@ -782,7 +796,21 @@
     return Plot;
   }
 
-  async function openPanel(initialPage) {
+  async function openFullTab(url, page, market) {
+    const href = url + FULL_TAB;
+    // Keep the view in userscript storage. Only the fixed launch fragment travels with the URL.
+    await GM.setValue(PREFIX + 'launch', { href, page, market, until: Date.now() + 60000 });
+    await GM.openInTab(href, { active: true });
+  }
+
+  async function takeLaunchView() {
+    const launch = await GM.getValue(PREFIX + 'launch', null);
+    if (!launch || launch.href !== location.href) return;
+    await GM.setValue(PREFIX + 'launch', null);
+    if (launch.until > Date.now() && VIEWS.includes(launch.page) && typeof launch.market === 'string') return launch;
+  }
+
+  async function openPanel(initialPage = 'Overview', fullTab = false) {
     if (panel) { if (initialPage === 'Data') panel.showData(); panel.dialog.focus(); return; }
     const host = element('div');
     const shadow = host.attachShadow({ mode: 'closed' });
@@ -792,6 +820,13 @@
       :host{all:initial} *{box-sizing:border-box} dialog{color-scheme:light;scrollbar-gutter:stable;border:1px solid #dce1e7;border-radius:12px;padding:0;width:1380px;max-width:96vw;height:96vh;max-height:96vh;background:#fff;color:#202b39;font:14px/1.5 system-ui,sans-serif;box-shadow:0 18px 80px #0004} dialog::backdrop{background:#17202d88} button,input,select{font:inherit;color:inherit} button,select,input{border:1px solid #cfd6df;border-radius:6px;padding:7px 11px;background:#fff} button{cursor:pointer} button:hover{background:#edf3fa} button:disabled{opacity:.5;cursor:default} :focus-visible{outline:3px solid #88b7ed;outline-offset:2px} button.primary{background:#246399;color:white;border-color:#246399} h1{font-size:22px;line-height:1.2;margin:0} h2{font-size:16px;margin:0 0 15px} h3{font-size:14px;margin:0 0 10px} p{margin:8px 0} .muted{color:#6b7684;font-size:12px}.positive{color:#226397}.negative{color:#c93535}.top{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid #e2e6ec;padding:8px 28px 0;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:0 24px}.heading,.actions,.filters,.navigation,.calendar-heading{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.heading{margin-left:auto;order:1}.heading h1{font-size:14px;font-weight:400;letter-spacing:2px;line-height:1;text-transform:uppercase}.subtitle{margin:0;font-size:12px;text-align:right}.data-reminder{background:none;color:#795400;border:0;border-radius:0;padding:4px 0;margin-right:10px;font-size:12px;text-align:right;min-width:0}.data-reminder:hover{text-decoration:underline;text-underline-offset:3px}.close{font-size:24px;border:0;padding:0 8px}.heading .actions{flex-wrap:nowrap}.heading .close{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;line-height:1;flex:none}.heading .close svg{display:block;width:16px;height:16px}.navigation{gap:22px;margin-top:0}.navigation button{border:0;border-radius:0;padding:10px 0;background:none;border-bottom:3px solid transparent;color:#6b7684}.navigation button.active{color:#246399;border-bottom-color:#246399;font-weight:600}.filters{padding:10px 28px;background:#f7f9fb;border-bottom:1px solid #e2e6ec;gap:12px}.filters label{display:flex;gap:5px;align-items:center;font-size:12px;color:#586476}.filters select{max-width:250px}.body{padding:24px 28px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:22px}.card{border:1px solid #e0e5eb;border-radius:8px;padding:18px}.card-label{font-size:12px;color:#6b7684}.card-value{font-size:28px;font-weight:600;margin-top:4px;letter-spacing:-.5px}.card small{display:block;color:#6b7684;margin-top:5px}.cost-summary{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px 28px;border:1px solid #e0e5eb;border-radius:8px;padding:20px;margin-bottom:12px;align-items:center}.cost-summary .card{border:0;padding:0}.cost-summary h2{font-size:14px;margin-bottom:12px}.cost-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px;margin:0}.cost-breakdown dt{font-size:12px;color:#6b7684}.cost-breakdown dd{font-size:16px;font-weight:500;margin:3px 0 0}.cost-total{grid-column:1/-1;border-top:1px solid #e2e6ec;padding-top:12px;display:flex;justify-content:space-between;gap:12px;font-size:13px}.body[data-view="Costs"]>h2{margin-top:20px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0}.metrics .card-value{font-size:22px}.chart{position:relative;margin:22px 0 28px;padding-top:18px;border-top:1px solid #e2e6ec;min-width:0}.plot{width:100%;min-height:270px}.u-cursor-x{border-right:1px solid #d5d9df!important}.tooltip{position:absolute;transition:left 250ms ease-out,top 250ms ease-out;z-index:5;pointer-events:none;background:#fff;border:1px solid #dce1e7;border-radius:6px;box-shadow:0 3px 12px #0002;padding:10px 13px;min-width:165px;white-space:pre-line;color:#202b39;font:12px/1.7 system-ui}.status{padding:9px 28px;margin:0;color:#546478;background:#eef4fa;font-size:12px;min-height:35px}.warning{padding:10px 14px;background:#fff6dc;color:#795400;border:1px solid #ead7a1;border-radius:6px;margin-bottom:16px}.table-wrap{overflow:auto;max-height:58vh;border:1px solid #e2e6ec;border-radius:7px}table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}th{position:sticky;top:0;background:#f4f6f9;text-align:left;z-index:1;color:#647184;font-weight:500}th,td{padding:9px 12px;border-bottom:1px solid #edf0f4}.body[data-view="Transfers"] th,.body[data-view="Transfers"] td,.body[data-view="Transactions"] th,.body[data-view="Transactions"] td,.body[data-view="Costs"] th,.body[data-view="Costs"] td{padding:5px 12px}.body[data-view="Transactions"] td button,.body[data-view="Costs"] td button{padding:0 6px}th button.sort{border:0;border-radius:0;padding:0;background:none;font:inherit;color:inherit}td.number,th.number{text-align:right}tbody tr:hover{background:#f6f9fd}tr.internal-transfer{background:#f4f6f8;color:#697482}tr.internal-transfer:hover{background:#edf0f3}.transfer-type{font-size:12px;padding:3px 6px}.transfer-note{margin-bottom:14px}td button{font-size:12px;padding:2px 6px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f9;padding:14px;border-radius:6px;font:12px/1.5 ui-monospace,monospace}.pager{display:flex;align-items:center;gap:12px;margin-top:10px}.calendar-heading{justify-content:space-between;flex-wrap:nowrap;margin-bottom:8px}.calendar-heading:focus{outline:none}.calendar-title{flex:1;text-align:center}.calendar-title h2{margin:0}.calendar-notice{margin:2px 0 0;font-size:11px;line-height:14px;color:#795400}.calendar-notice.neutral{color:#6b7684}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.weekday{text-align:center;color:#7a8491;font-size:12px;padding:5px}.day{border:0;border-radius:16px;aspect-ratio:1.534;height:auto;min-height:0;padding:5px 8px;text-align:right;background:#f4f6f8;display:flex;flex-direction:column;gap:1px}.day b,.day small,.day .day-amount{align-self:center}.day span.day-amount{font-weight:400}.day .day-amount{font-size:16px;line-height:21px}.day .day-amount.best-day{color:#ffeb00}.day .day-breakdown{position:relative;margin-top:auto;padding-top:5px;font-size:10px;line-height:1.4;text-align:center;white-space:normal;overflow-wrap:anywhere}.day .day-breakdown::before{content:"";position:absolute;top:1.5px;left:50%;width:32px;transform:translateX(-50%);border-top:1px solid currentColor;opacity:.2}.day.gain-1{background:#16a654;color:#fff}.day.gain-2{background:#009943;color:#fff}.day.loss-1{background:#b45b56;color:#fff}.day.loss-2{background:#c83f37;color:#fff}.day.incomplete{outline:2px solid #d59b26;outline-offset:-2px}.day.outside{opacity:.4}.calendar-total.gain{color:#168244}.calendar-total.loss{color:#c93535}.calendar-total{background:#f4f7fa;text-align:center;padding:6px 8px;margin-bottom:8px;border-radius:5px}.empty{padding:45px 12px;text-align:center;color:#6b7684}.settings{max-width:700px}.settings label{display:block;margin:16px 0}.settings input{margin-left:12px;min-width:220px}.details{margin-top:20px}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){.tooltip{transition:none}}@media(max-width:760px){.cost-summary{grid-template-columns:1fr;padding:16px;gap:16px}.cost-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}.top{padding:8px 16px 0}.body{padding:16px}.filters{padding:10px 16px}.cards{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.day{padding:5px;font-size:11px}.navigation{gap:14px}.card-value{font-size:23px}.filters label{flex-wrap:wrap}.filters select{max-width:180px}}
     `);
     style.textContent += `
+      dialog.full-tab{position:fixed;inset:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;border:0;border-radius:0;box-shadow:none;overscroll-behavior:contain}
+      dialog.full-tab::backdrop{background:#fff}
+      .full-tab .body[data-view="Transactions"] .table-wrap{max-height:max(58vh,calc(100dvh - 260px))}
+      .settings input[type=url]{width:min(390px,100% - 12px);min-width:0}
+      @media(max-width:600px){.heading .actions{flex-wrap:wrap;justify-content:flex-end}.data-reminder{flex-basis:100%;text-align:right;margin-right:0}}
+      .settings input[type=checkbox]{min-width:0;margin:0 8px 0 0;vertical-align:middle}
+      .settings a{color:#246399;overflow-wrap:anywhere}
       dialog[open]:has(.body[data-view="Calendar"]){display:flex;flex-direction:column}
       dialog:has(.body[data-view="Calendar"])>.top,dialog:has(.body[data-view="Calendar"])>.filters{flex-shrink:0}
       .body[data-view="Calendar"]{display:flex;flex-direction:column;flex:1;min-height:0;padding-top:8px;padding-bottom:8px}
@@ -812,25 +847,46 @@
     `;
     shadow.append(style, dialog); document.documentElement.append(host);
     const previousFocus = document.activeElement;
-    let archive, data, summary, zone, page = initialPage === 'Data' ? 'Data' : 'Overview', plots = [], renderId = 0, moveMonth = null;
+    let archive, data, summary, zone, page = initialPage, plots = [], renderId = 0, moveMonth = null;
     const filter = { account: '', market: '', from: '', to: '' };
     const fundingSort = { column: 0, direction: 1 };
     let sourcePopover = null;
     function money(cents, currency = 'USD') { return formatMoney(cents, currency, archive.settings.usdSymbol); }
     const top = element('header', undefined, 'top'), heading = element('div', undefined, 'heading');
     const title = element('h1', 'Trading statistics'); title.title = 'Your trading archive stored in Userscript';
-    const close = button('', () => dialog.close(), 'close'); close.setAttribute('aria-label', 'Close trading statistics');
-    const closeIcon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    closeIcon.setAttribute('viewBox', '0 0 16 16'); closeIcon.setAttribute('aria-hidden', 'true'); closeIcon.setAttribute('focusable', 'false');
-    const closePath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-    closePath.setAttribute('d', 'M3 3L13 13M13 3L3 13'); closePath.setAttribute('fill', 'none'); closePath.setAttribute('stroke', 'currentColor'); closePath.setAttribute('stroke-width', '1.5'); closePath.setAttribute('stroke-linecap', 'round');
-    closeIcon.append(closePath); close.append(closeIcon);
+    function headerButton(label, path, action) {
+      const control = button('', action, 'close');
+      control.title = label; control.setAttribute('aria-label', label);
+      const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      icon.setAttribute('viewBox', '0 0 16 16'); icon.setAttribute('aria-hidden', 'true'); icon.setAttribute('focusable', 'false');
+      const shape = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      shape.setAttribute('d', path); shape.setAttribute('fill', 'none'); shape.setAttribute('stroke', 'currentColor'); shape.setAttribute('stroke-width', '1.5'); shape.setAttribute('stroke-linecap', 'round');
+      icon.append(shape); control.append(icon);
+      return control;
+    }
+    const close = headerButton('Close trading statistics', 'M3 3L13 13M13 3L3 13', () => dialog.close());
+    const expandPath = 'M6 2H2V6M10 2H14V6M2 10V14H6M14 10V14H10';
+    const expand = headerButton('Fill this tab', expandPath, async () => {
+      if (!fullTab && archive?.settings.openInNewTab) {
+        try { await openFullTab(archive.settings.fullTabURL, page, filter.market); }
+        catch (error) { status.hidden = false; status.textContent = 'Could not open a new tab: ' + error.message; }
+        return;
+      }
+      fullTab = !fullTab;
+      updateDisplay(); resize();
+    });
+    function updateDisplay() {
+      dialog.classList.toggle('full-tab', fullTab);
+      expand.title = fullTab ? 'Restore overlay' : archive?.settings.openInNewTab ? 'Open in a new tab' : 'Fill this tab';
+      expand.setAttribute('aria-label', expand.title);
+      expand.querySelector('path').setAttribute('d', fullTab ? 'M2 6H6V2M10 2V6H14M2 10H6V14M10 14V10H14' : expandPath);
+    }
     const reminder = button('', () => { page = 'Data'; render(); }, 'data-reminder'); reminder.hidden = true;
-    const headingActions = element('div', undefined, 'actions'); headingActions.append(reminder, title, close);
+    const headingActions = element('div', undefined, 'actions'); headingActions.append(reminder, title, expand, close);
     heading.append(headingActions); top.append(heading);
     const navigation = element('nav', undefined, 'navigation'); navigation.setAttribute('aria-label', 'Statistics views');
     const navButtons = new Map();
-    for (const name of ['Overview', 'Calendar', 'Transactions', 'Costs', 'Transfers', 'Data', 'Settings']) {
+    for (const name of VIEWS) {
       const tab = button(name, () => { page = name; render(); }); navButtons.set(name, tab); navigation.append(tab);
     }
     top.append(navigation);
@@ -867,7 +923,7 @@
       if (page !== 'Calendar' || !moveMonth || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest('input,select,textarea,[contenteditable]')) return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); moveMonth(event.key === 'ArrowLeft' ? -1 : 1, true); }
     };
-    dialog.showModal(); close.focus();
+    updateDisplay(); dialog.showModal(); close.focus();
 
     function options(select, entries, value) {
       select.replaceChildren();
@@ -891,11 +947,13 @@
       archive = await readArchive();
       archive.settings = preferences(archive.settings);
       if (!host.isConnected) return;
+      updateDisplay();
       zone = archive.settings.zone || Intl.DateTimeFormat().resolvedOptions().timeZone;
       data = analyse(archive.records, zone);
       options(accountSelect, [['','All accounts'], ...archive.accounts.map(a => [a.key, a.name])], archive.settings.account);
       filter.account = accountSelect.value;
       options(marketSelect, [['','All instruments'], ...[...new Set(data.rows.filter(r => CATEGORIES.includes(r.category)).map(r => r.raw.Description))].sort().map(m => [m,m])], filter.market);
+      filter.market = marketSelect.value;
       periodSelect.value = archive.settings.period;
       if (archive.settings.period === 'custom') { from.value = archive.settings.customFrom; to.value = archive.settings.customTo; }
       setDates();
@@ -1322,11 +1380,18 @@
       const lossLabel = element('label', 'Vivid red above loss (USD)'), loss = element('input');
       for (const [control, value] of [[gain, archive.settings.gainThreshold], [loss, archive.settings.lossThreshold]]) { control.type = 'number'; control.min = '0'; control.step = '0.01'; control.value = value; }
       gainLabel.append(gain); lossLabel.append(loss);
-      section.append(thresholdLabel, symbolLabel, weekLabel, gainLabel, lossLabel, button('Save preferences', async () => {
+      const urlLabel = element('label', 'Full tab URL'), url = element('input');
+      url.type = 'url'; url.value = archive.settings.fullTabURL; urlLabel.append(url);
+      const newTabLabel = element('label'), newTab = element('input');
+      newTab.type = 'checkbox'; newTab.checked = archive.settings.openInNewTab; newTabLabel.append(newTab, 'Open in a new tab when expanding');
+      const link = element('a', url.value + FULL_TAB);
+      link.href = link.textContent; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      const direct = element('p', 'Direct link: ', 'muted'); direct.append(link);
+      section.append(thresholdLabel, symbolLabel, weekLabel, gainLabel, lossLabel, element('h2', 'Full tab'), urlLabel, newTabLabel, direct, button('Save preferences', async () => {
         try {
           if (!threshold.value.trim()) throw Error('Enter a reminder interval.');
           if (!gain.value.trim() || !loss.value.trim()) throw Error('Enter both calendar colour thresholds.');
-          const selected = preferences({ ...archive.settings, weekStart: Number(week.value), gainThreshold: Number(gain.value), lossThreshold: Number(loss.value), zone: input.value.trim(), reminderDays: Number(threshold.value), usdSymbol: symbol.value });
+          const selected = preferences({ ...archive.settings, fullTabURL: url.value.trim(), openInNewTab: newTab.checked, weekStart: Number(week.value), gainThreshold: Number(gain.value), lossThreshold: Number(loss.value), zone: input.value.trim(), reminderDays: Number(threshold.value), usdSymbol: symbol.value });
           await GM.setValue(PREFIX + 'settings', selected); await refresh(); report('Preferences saved.');
         } catch (error) { report(error.message); }
       }));
@@ -1459,15 +1524,20 @@
       else if (page === 'Costs') funding(body);
       else if (page === 'Transactions') transactions(body, summary.rows);
     }
-    try { await refresh(); } catch (error) { status.textContent = error.message; }
+    try {
+      const launch = fullTab && await takeLaunchView();
+      if (launch) { page = launch.page; filter.market = launch.market; }
+      await refresh();
+    } catch (error) { status.textContent = error.message; }
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { openPanel, updateWarnings, monthRange, periodIsCovered, transferSummary, brokerAccount, snapChartCursor, bestCalendarDay, calendarStart, pullIsDue, dataNotices, preferences, formatMoney, calendarEquation, calendarShade, compareFunding, parseBrokerExport, reconcile, rawDifferences, verifyBroker, EXPORT_FIELDS, pullData, importArchive, readArchive, addMoney, minor, brokerClock, dayAt, shiftDay, classify, conversionCurrency, analyse, summarise, validateRaw, validateArchive, mergeBatch, historyPage, recordKey };
+    module.exports = { openPanel, openFullTab, takeLaunchView, updateWarnings, monthRange, periodIsCovered, transferSummary, brokerAccount, snapChartCursor, bestCalendarDay, calendarStart, pullIsDue, dataNotices, preferences, formatMoney, calendarEquation, calendarShade, compareFunding, parseBrokerExport, reconcile, rawDifferences, verifyBroker, EXPORT_FIELDS, pullData, importArchive, readArchive, addMoney, minor, brokerClock, dayAt, shiftDay, classify, conversionCurrency, analyse, summarise, validateRaw, validateArchive, mergeBatch, historyPage, recordKey };
     return;
   }
-  GM.registerMenuCommand('Open trading statistics', openPanel);
-  if (location.hash === '#svko-trading-statistics') openPanel().catch(error => console.warn('[SVKO Trading Statistics]', error.message));
+  if (window.top !== window.self || !/^https?:$/.test(location.protocol)) return;
+  GM.registerMenuCommand('Open trading statistics', () => openPanel());
+  if (location.hash === OVERLAY || location.hash === FULL_TAB) openPanel('Overview', location.hash === FULL_TAB).catch(error => console.warn('[SVKO Trading Statistics]', error.message));
   if (Object.values(BROKERS).some(broker => broker.origin === location.origin) && /\/Advanced\.aspx$/i.test(location.pathname)) {
     const collect = () => {
       panel?.reload().catch(error => panel?.setStatus(error.message));

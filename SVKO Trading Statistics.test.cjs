@@ -642,8 +642,6 @@ async function checkWarnings() {
 
 async function checkFullTab() {
   const source = fs.readFileSync(path.join(__dirname, filename), 'utf8');
-  // Keep the same check runnable against production 0.5.8 while the new UI is in development.
-  if (source.includes('@version      0.5.8')) return;
   const { preferences } = moduleStub.exports;
   assert.equal(preferences().fullTabURL, 'https://trading.cvladan.com/');
   assert.equal(preferences().openInNewTab, false);
