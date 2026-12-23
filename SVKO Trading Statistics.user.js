@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         SVKO Trading Statistics
 // @namespace    cvladan.com
-// @version      0.5.6
+// @version      0.5.7
 // @description  Archive Trade Nation CFD and Spread transactions and open trading statistics from any page.
 // @author       cvladan
+// @icon         https://tradenation.com/favicon-32x32.png
 // @match        https://*/*
 // @match        http://*/*
 // @noframes
@@ -35,7 +36,7 @@
     'trade-nation-cfd': { origin: 'https://platform-cfd.tradenation.com', label: 'CFD', method: 'GetTransactionHistoryByCurrency' },
     'trade-nation-spread': { origin: 'https://platform.tradenation.com', label: 'Spread', method: 'GetTransactionHistory' },
   };
-  const VERSION = '0.5.6';
+  const VERSION = '0.5.7';
   const PREFIX = 'svko-stats:';
   const CATEGORIES = ['Trade P/L', 'Funding charges', 'Funding received', 'Dividends', 'Subscriptions', 'Commissions', 'Other adjustments'];
   let panel = null, activeJob = null, Plot = null;

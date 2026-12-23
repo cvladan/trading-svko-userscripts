@@ -1,6 +1,8 @@
 # SVKO Trading Statistics
 
-Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.6`.
+Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.7`.
+
+The userscript entry uses the official Trade Nation 32 px favicon: `https://tradenation.com/favicon-32x32.png`.
 
 ## Open statistics
 
@@ -140,6 +142,8 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Use the existing browser profile for live checks. Browser URL policy blocks on extension pages must not be bypassed. If publication is blocked, retain the working development source and report the remaining manual production installation step.
 
 ## Validation and publication status
+
+Version `0.5.7` adds the official Trade Nation 32 px favicon through the userscript @icon metadata. The URL was read from the official website and returned HTTP 200 with image/png content. Only the icon metadata and version identifiers changed. Syntax passed. The complete installed source was saved through vscode.dev in Edge on 2026-10-23 and verified after reloading, SHA-256 (LF) `110750c1d8ff0f8ef3b5d571d52012d932bc5891b08fc8c781efa5977a8a657f`. The saved icon directive was visually verified in the editor; the Tampermonkey dashboard icon was not inspected. SVKO Dev.user.js was then emptied. The universal loader, settings and archive were unchanged.
 
 Version `0.5.6` replaces the amber reminder badge with a compact text status line before the title. Missing successful pulls, overdue pulls, failed or differing broker checks, required checks and saved warnings are reported separately. Multiple reasons appear together and clicking the line opens Data. There is no lamp, background badge or date tooltip; its 12 px font is unchanged. The line disappears when nothing requires attention. Syntax and the complete synthetic checks passed, including mixed account states and independent warning counts. The complete source was saved through vscode.dev in Edge on 2026-10-23 and matched after editor reload, SHA-256 (LF) `4232b169601dba917df3ee9bcb946a63a47230ec0441467438268ee3830675dc`. Live production displayed the existing Spread account failure and missing successful pull together, with a transparent background, no border or tooltip, and a 53 px header. Clicking the line from Calendar opened Data. The development file was emptied after verification. No archive records, preferences or loader metadata were changed. No website publication or Git push was performed. The user tested and accepted the completed changes on 2026-10-23. This development session is closed; SVKO Dev.user.js was confirmed empty (0 bytes) and the reusable slot is available.
 
