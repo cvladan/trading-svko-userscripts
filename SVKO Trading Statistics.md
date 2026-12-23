@@ -85,6 +85,10 @@ A detected source change is saved with both complete versions and its field diff
 
 Source changes and failed or differing export checks create a persistent warning history and a Tampermonkey notification. The notification contains a summary; selecting it opens Data. The header retains a Data reminder and the Data tab retains warning details even if browser or operating-system notification settings suppress the notification. **Mark saved warnings as reviewed** acknowledges the selected account's warnings without deleting them. A later matching check does not erase earlier changes.
 
+Open **Data → Saved warnings and source changes**. **Del** immediately removes one warning beside its review status.
+
+Deleting warnings leaves the latest broker result, coverage, transactions and conflicts unchanged. A failed check still appears until a new check updates it. **Show preserved source changes** opens both versions of changed transactions after you delete their warnings. These changes no longer count towards the warning total.
+
 If the request, parsing or import fails, the account is not labelled as freshly verified and its coverage remains incomplete. If a first import intentionally covers only recent days, the complete export will flag older records missing locally; choose all available history to establish the full baseline. A restored JSON archive requires a fresh check: on the matching broker page it runs automatically after restoration; elsewhere the account remains pending until checked on the broker page.
 
 A match means that all 12 exported fields agreed at the recorded check time. It is not proof of the broker's internal database or a server-side snapshot: separate requests can straddle a newly booked transaction, and the broker may stop returning older history. Repeat the pull if activity during collection caused a difference.
@@ -117,6 +121,8 @@ JSON archives are portable between Windows and macOS in either direction. The ar
 
 **Import JSON archive** validates the format before writing and merges by reference. Older backups do not overwrite newer records. Failed imports leave account coverage incomplete; retrying the same backup resumes safely. Unknown schema versions and conflicting references within a file are rejected. A successful import restores the saved display preferences. Older backups without the new preferences use a 3 day pull reminder and `$`. Other open panels use **Refresh view** to read updated storage.
 
+The script removes the contents of deleted broker warnings and keeps their identifiers locally to prevent an older backup from restoring them in the same archive. New JSON exports omit those warnings and identifiers. An older backup can still restore them in a fresh profile. Both source versions remain in the exported journal with `warningDeleted` set to true when the associated warning was removed. A merge preserves the existing local warning state. New broker checks can create new warnings.
+
 Removing the userscript or browser profile may remove its archive. Development and production have separate GM storage. Export the development archive before switching to production, then import that JSON from the production panel.
 
 ## Dependencies and permissions
@@ -135,7 +141,7 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Register only the menu and check the explicit launch fragment on unrelated websites. No archive reads, DOM insertion, chart execution, broker requests, timers or observers before activation.
 - Broker requests must remain read-only and sequential. Never invoke trading methods. Retain the narrow, temporary account-label observer; do not observe the body or whole document or add periodic polling.
 - Preserve every raw field, separate accounts and retain conflicts. Never hide unknown categories, fabricate exchange rates or distribute rounded group conversions as exact individual amounts.
-- Run the complete broker export comparison after every broker pull and after a matching-account JSON restore. Never inherit a fresh verification claim from a backup, treat a failed check as matched, delete missing references or compare only totals. Preserve both raw versions of detected changes and retain reviewed warnings.
+- Run the complete broker export comparison after every broker pull and after a matching-account JSON restore. Never inherit a fresh verification claim from a backup, treat a failed check as matched, delete missing references or compare only totals. Preserve both raw versions of detected changes. Retain all warnings until the user explicitly clicks Del. Never delete warnings from a live archive during development or testing.
 - Keep integer-cent arithmetic and original quantity fields distinct. Do not expose private source data through HTML interpolation. Keep the panel in a closed shadow root and render imported strings as text.
 - Keep font sizes unchanged throughout the panel, especially the smallest calendar breakdown text, unless the user explicitly requests a change. The user requested a 14 px title, 400 weight and 2 px letter spacing in version 0.5.4. Preserve the original calendar cell aspect ratio by reducing width and height together. Reduce spacing, keep the grid centred, and retain scrolling when fixed-size text cannot fit safely.
 - Maintain the single runnable Node check below using synthetic data. Do not add live account data, credentials or financial exports to this repository.

@@ -334,7 +334,8 @@
     if ((value.audit !== undefined || value.schemaVersion === 2) && !Array.isArray(value.audit)) throw Error('Invalid audit archive.');
     const auditIds = new Set();
     for (const audit of value.audit || []) {
-      if (!audit || !/^[\w-]{1,80}$/.test(audit.id) || auditIds.has(audit.id) || !accounts.has(audit.accountKey) || !['change', 'reconciliation'].includes(audit.kind) || !Number.isFinite(Date.parse(audit.at)) || !Array.isArray(audit.details) || typeof audit.reviewed !== 'boolean') throw Error('Invalid audit entry.');
+      if (!audit || typeof audit.id !== 'string' || !/^[\w-]{1,80}$/.test(audit.id) || auditIds.has(audit.id) || !accounts.has(audit.accountKey) || !['change', 'reconciliation'].includes(audit.kind) || !Number.isFinite(Date.parse(audit.at)) || !Array.isArray(audit.details) || typeof audit.reviewed !== 'boolean') throw Error('Invalid audit entry.');
+      if (audit.warningDeleted !== undefined && (audit.kind !== 'change' || audit.warningDeleted !== true)) throw Error('Invalid source change history.');
       if (audit.details.some(d => !d || typeof d.field !== 'string' || typeof d.before !== 'string' || typeof d.after !== 'string')) throw Error('Invalid audit field difference.');
       if (audit.kind === 'change') {
         validateRaw(audit.previous?.raw); validateRaw(audit.incoming?.raw);
@@ -513,15 +514,17 @@
 
   async function readArchive() {
     const snapshotAt = new Date().toISOString(), job = await GM.getValue(PREFIX + 'job', null);
-    const keys = (await GM.listValues()).filter(k => k.startsWith(PREFIX) && !k.endsWith('job'));
+    const keys = (await GM.listValues()).filter(k => k.startsWith(PREFIX) && k !== PREFIX + 'job');
     const values = await GM.getValues(keys);
     return { format: 'svko-trading-statistics', schemaVersion: 2, appVersion: VERSION, exportedAt: new Date().toISOString(),
-      accounts: keys.filter(k => k.startsWith(PREFIX + 'account:')).map(k => job?.until > Date.now() || values[k].lastAttempt > snapshotAt ? { ...values[k], incomplete: true } : values[k]),
+      accounts: keys.filter(k => k.startsWith(PREFIX + 'account:')).map(k => (job?.until > Date.now() && !job.warningsOnly) || values[k].lastAttempt > snapshotAt ? { ...values[k], incomplete: true } : values[k]),
       records: keys.filter(k => k.startsWith(PREFIX + 'record:')).map(k => values[k]),
-      conflicts: keys.filter(k => k.startsWith(PREFIX + 'conflict:')).map(k => values[k]), audit: keys.filter(k => k.startsWith(PREFIX + 'audit:')).map(k => values[k]), settings: values[PREFIX + 'settings'] || {} };
+      conflicts: keys.filter(k => k.startsWith(PREFIX + 'conflict:')).map(k => values[k]),
+      audit: keys.filter(k => k.startsWith(PREFIX + 'audit:')).map(k => values[k]).filter(a => !a.warningDeleted || a.kind === 'change'),
+      settings: values[PREFIX + 'settings'] || {} };
   }
 
-  async function withJob(task) {
+  async function withJob(task, { warningsOnly = false } = {}) {
     if (activeJob) throw Error('An import is already running in this tab.');
     const run = async lock => {
       if (!lock) throw Error('Another import is already running.');
@@ -531,12 +534,12 @@
       const job = { id: crypto.randomUUID(), until: Date.now() + 600000, cancelled: false, notices: new Set(), accounts: [] };
       activeJob = job;
       try {
-        await GM.setValue(PREFIX + 'job', { id: job.id, until: job.until });
+        await GM.setValue(PREFIX + 'job', { id: job.id, until: job.until, warningsOnly });
         const check = async () => {
           if (job.cancelled) throw Error('Import stopped. Saved records are retained; the period remains incomplete.');
           if ((await GM.getValue(PREFIX + 'job', null))?.id !== job.id) throw Error('Another tab acquired the import. Pull again after it finishes.');
           job.until = Date.now() + 600000;
-          await GM.setValue(PREFIX + 'job', { id: job.id, until: job.until });
+          await GM.setValue(PREFIX + 'job', { id: job.id, until: job.until, warningsOnly });
         };
         return await task(check);
       } catch (error) {
@@ -544,7 +547,7 @@
           const key = PREFIX + 'account:' + accountKey, current = await GM.getValue(key, null);
           if (current) await GM.setValue(key, { ...current, incomplete: true, verification: { status: 'failed', at: new Date().toISOString(), error: 'Import did not finish: ' + error.message, details: [] } });
         }
-        job.notices.add('Import did not finish; broker verification is not current.');
+        if (!warningsOnly) job.notices.add('Import did not finish; broker verification is not current.');
         throw error;
       } finally {
         if ((await GM.getValue(PREFIX + 'job', null))?.id === job.id) await GM.setValue(PREFIX + 'job', null);
@@ -552,8 +555,30 @@
         if (job.notices.size) notifyCheck([...job.notices].join(' ') + ' Open Data for details.');
       }
     };
+    if (!navigator.locks && warningsOnly) return run(true);
     if (!navigator.locks) throw Error('This page cannot coordinate imports. Open statistics on an HTTPS page.');
     return navigator.locks.request('svko-trading-statistics-import', { ifAvailable: true }, run);
+  }
+
+  async function updateWarnings(items, remove = false) {
+    if (!items.length) return;
+    await withJob(async check => {
+      const keys = items.map(a => PREFIX + 'audit:' + a.id);
+      const current = await GM.getValues(keys), writes = {};
+      for (const [i, item] of items.entries()) {
+        const key = keys[i], saved = current[key];
+        if (!saved || saved.warningDeleted || canonical(saved) !== canonical(item)) throw Error('Warnings have changed. Refresh the view and try again.');
+        if (!remove) writes[key] = { ...saved, reviewed: true };
+        else {
+          // Keep both source versions. For broker warnings only the identity survives, to prevent restoration from older backups.
+          if (saved.kind === 'change') writes[key] = { ...saved, warningDeleted: true };
+          else if (saved.kind === 'reconciliation' && !saved.previous && !saved.incoming) writes[key] = { id: saved.id, accountKey: saved.accountKey, kind: saved.kind, warningDeleted: true };
+          else throw Error('This entry contains protected history.');
+        }
+      }
+      await check();
+      await GM.setValues(writes);
+    }, { warningsOnly: true });
   }
 
   async function saveEntries(entries, check, source = 'Broker history') {
@@ -648,7 +673,8 @@
       await GM.setValues(completedAccounts);
       for (const audit of value.audit || []) {
         const key = PREFIX + 'audit:' + audit.id, old = await GM.getValue(key, null);
-        if (old && canonical({ ...old, reviewed: false }) !== canonical({ ...audit, reviewed: false })) throw Error('Conflicting audit ID in JSON archive.');
+        if (old?.warningDeleted && old.kind === 'reconciliation' && audit.kind === old.kind && audit.accountKey === old.accountKey && audit.id === old.id) continue;
+        if (old && canonical({ ...old, reviewed: false, warningDeleted: false }) !== canonical({ ...audit, reviewed: false, warningDeleted: false })) throw Error('Conflicting audit ID in JSON archive.');
         if (!old) { await check(); await GM.setValue(key, audit); }
       }
       const account = brokerAccount();
@@ -777,6 +803,7 @@
       .filters select,.filters input{padding-top:4px;padding-bottom:4px}
       .calendar-notes{margin:6px 0 0;cursor:help;width:fit-content;text-decoration:underline dotted;text-underline-offset:3px}
       .source-popover{position:fixed;inset:auto;margin:0;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;border:1px solid #cfd6df;border-radius:9px;background:#fff;color:#202b39;box-shadow:0 8px 32px #0004;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
+      summary button.negative{margin-left:10px;padding:1px 7px}
       .source-popover:popover-open{display:flex;flex-direction:column}
       .source-resize{position:absolute;right:2px;bottom:2px;width:20px;height:20px;padding:0;border:0;background:#fff;display:grid;place-items:center;cursor:nwse-resize;touch-action:none}
       .source-resize::after{content:"";width:9px;height:9px;border-right:2px solid #8a96a3;border-bottom:2px solid #8a96a3}
@@ -860,7 +887,7 @@
       }
       filter.from = from.value; filter.to = to.value;
     }
-    async function refresh() {
+    async function refresh(warningPage = 0) {
       archive = await readArchive();
       archive.settings = preferences(archive.settings);
       if (!host.isConnected) return;
@@ -874,7 +901,7 @@
       setDates();
       const latest = archive.accounts.map(a => a.completedAt).filter(Boolean).sort().at(-1);
       status.textContent = `${archive.records.length.toLocaleString('en-GB')} stored records · ${zone} · ${latest ? 'Last complete pull: ' + new Date(latest).toLocaleString('en-GB') : 'No complete pull yet'}`;
-      render();
+      render(warningPage);
     }
     accountSelect.onchange = () => { filter.account = accountSelect.value; saveSelection({ account: filter.account }); render(); };
     marketSelect.onchange = () => { filter.market = marketSelect.value; render(); };
@@ -1204,7 +1231,7 @@
       draw();
     }
 
-    function checks(parent) {
+    function checks(parent, warningPage) {
       const accounts = archive.accounts.filter(a => !filter.account || a.key === filter.account);
       parent.append(element('h2', 'Broker reconciliation and change history'), element('p', 'Checks cover the entire available broker export, regardless of the date and instrument filters. Missing records are retained, never deleted automatically.', 'muted'));
       const signedIn = brokerAccount();
@@ -1225,14 +1252,23 @@
         section.append(element('p', 'These control totals include transfers and conversion legs in each original currency. They are not the trading return shown in Overview.', 'muted'));
         differences(section, report?.details || []); parent.append(section);
       }
-      const audit = archive.audit.filter(a => !filter.account || a.accountKey === filter.account).sort((a,b) => b.at.localeCompare(a.at));
+      const history = archive.audit.filter(a => !filter.account || a.accountKey === filter.account);
+      const audit = history.filter(a => !a.warningDeleted).sort((a,b) => b.at.localeCompare(a.at));
+      const preserved = history.filter(a => a.warningDeleted);
       parent.append(element('h2', 'Saved warnings and source changes'));
-      if (!audit.length) { parent.append(element('p', 'No changes or failed checks recorded.')); return; }
-      parent.append(button('Mark saved warnings as reviewed', async () => {
-        try { await GM.setValues(Object.fromEntries(audit.filter(a => !a.reviewed).map(a => [PREFIX + 'audit:' + a.id, { ...a, reviewed: true }]))); await refresh(); }
+      if (preserved.length) parent.append(button(`Show preserved source changes (${preserved.length})`, () => showJSON('Preserved source changes', preserved)));
+      if (!audit.length) { parent.append(element('p', 'No saved warnings.')); return; }
+      let index = Math.min(warningPage, Math.ceil(audit.length / 20) - 1);
+      async function save(items, remove) {
+        try { await updateWarnings(items, remove); await refresh(index); }
         catch (error) { status.textContent = error.message; }
-      }));
-      const area = element('div'), pager = element('div', undefined, 'pager'), label = element('span'); let index = 0;
+      }
+      const actions = element('div', undefined, 'actions');
+      const review = button('Mark saved warnings as reviewed', () => save(audit.filter(a => !a.reviewed)));
+      review.disabled = audit.every(a => a.reviewed);
+      actions.append(review);
+      parent.append(actions);
+      const area = element('div'), pager = element('div', undefined, 'pager'), label = element('span');
       const previous = button('Previous warnings', () => { index--; draw(); }), next = button('Next warnings', () => { index++; draw(); });
       pager.append(previous, label, next); parent.append(area, pager);
       function draw() {
@@ -1240,6 +1276,13 @@
         for (const item of audit.slice(index * 20, index * 20 + 20)) {
           const entry = element('details', undefined, 'details'), title = element('summary');
           title.textContent = `${new Date(item.at).toLocaleString('en-GB')} · ${item.accountKey} · ${item.kind === 'change' ? item.source + ' · Reference ' + item.incoming.raw.RefID : 'Broker check: ' + item.status} · ${item.reviewed ? 'Reviewed' : 'Unreviewed'}`;
+          const del = button('Del', event => {
+            event.preventDefault();
+            return save([item], true);
+          }, 'negative');
+          del.title = 'Permanently delete this saved warning · ' + title.textContent;
+          del.setAttribute('aria-label', del.title);
+          title.append(del);
           entry.append(title);
           if (item.error) entry.append(element('p', item.error));
           if (item.resolution) entry.append(element('p', item.resolution));
@@ -1252,7 +1295,7 @@
           area.append(entry);
         }
         previous.disabled = index === 0; next.disabled = (index + 1) * 20 >= audit.length;
-        label.textContent = `${audit.length} saved warnings · Page ${index + 1} of ${Math.ceil(audit.length / 20)}`;
+        label.textContent = `${audit.length} saved ${audit.length === 1 ? 'warning' : 'warnings'} · Page ${index + 1} of ${Math.ceil(audit.length / 20)}`;
       }
       draw();
     }
@@ -1364,7 +1407,7 @@
       parent.append(controls);
     }
 
-    function render() {
+    function render(warningPage = 0) {
       const id = ++renderId;
       sourcePopover?.hidePopover();
       destroyPlots(); body.replaceChildren(); body.dataset.view = page; moveMonth = null;
@@ -1375,7 +1418,7 @@
       marketSelect.disabled = page === 'Transfers';
       for (const [name,node] of navButtons) { node.classList.toggle('active', name === page); node.setAttribute('aria-current', name === page ? 'page' : 'false'); }
       const accounts = archive.accounts.filter(a => !filter.account || a.key === filter.account);
-      const unreviewed = archive.audit.filter(a => !a.reviewed && (!filter.account || a.accountKey === filter.account)).length;
+      const unreviewed = archive.audit.filter(a => !a.warningDeleted && !a.reviewed && (!filter.account || a.accountKey === filter.account)).length;
       const notVerified = accounts.filter(a => a.verification?.status !== 'matched');
       const notices = dataNotices(accounts, archive.settings.reminderDays, unreviewed);
       reminder.hidden = !notices.length;
@@ -1383,9 +1426,9 @@
       reminder.setAttribute('aria-label', `${notices.join('. ')}. Open Data`);
       if (page === 'Data') {
         dataControls(body);
-        if (unreviewed || notVerified.length) body.append(element('p', `${unreviewed} saved warnings need review. ${notVerified.length} accounts have no current matching broker check.`, 'warning'));
+        if (unreviewed || notVerified.length) body.append(element('p', `${unreviewed} saved ${unreviewed === 1 ? 'warning needs' : 'warnings need'} review. ${notVerified.length} ${notVerified.length === 1 ? 'account has' : 'accounts have'} no current matching broker check.`, 'warning'));
         else if (accounts.length) body.append(element('p', 'Latest broker export check matched all 12 exported fields. See below for the verification time and scope.', 'muted'));
-        checks(body); return;
+        checks(body, warningPage); return;
       }
       if (page === 'Settings') { settings(body); return; }
       if (!filter.from || !filter.to || filter.from > filter.to) { body.append(element('p', 'Choose a valid date range.', 'warning')); return; }
@@ -1417,7 +1460,7 @@
   }
 
   if (typeof module !== 'undefined' && module.exports) {
-    module.exports = { monthRange, periodIsCovered, transferSummary, brokerAccount, snapChartCursor, bestCalendarDay, calendarStart, pullIsDue, dataNotices, preferences, formatMoney, calendarEquation, calendarShade, compareFunding, parseBrokerExport, reconcile, rawDifferences, verifyBroker, EXPORT_FIELDS, pullData, importArchive, readArchive, addMoney, minor, brokerClock, dayAt, shiftDay, classify, conversionCurrency, analyse, summarise, validateRaw, validateArchive, mergeBatch, historyPage, recordKey };
+    module.exports = { openPanel, updateWarnings, monthRange, periodIsCovered, transferSummary, brokerAccount, snapChartCursor, bestCalendarDay, calendarStart, pullIsDue, dataNotices, preferences, formatMoney, calendarEquation, calendarShade, compareFunding, parseBrokerExport, reconcile, rawDifferences, verifyBroker, EXPORT_FIELDS, pullData, importArchive, readArchive, addMoney, minor, brokerClock, dayAt, shiftDay, classify, conversionCurrency, analyse, summarise, validateRaw, validateArchive, mergeBatch, historyPage, recordKey };
     return;
   }
   GM.registerMenuCommand('Open trading statistics', openPanel);

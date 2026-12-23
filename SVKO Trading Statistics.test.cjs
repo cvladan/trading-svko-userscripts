@@ -590,7 +590,49 @@ async function checkArchiveTransfer(archive, fromPlatform, toPlatform) {
   return restored;
 }
 
+async function checkWarnings() {
+  const store = {}, api = offlineArchive('MacIntel', store);
+  const spread = { ...account, source: 'trade-nation-spread', key: 'trade-nation-spread:100' };
+  const warning = { kind: 'reconciliation', accountKey: key, at: '2026-12-03T12:00:00Z', reviewed: true, status: 'failed', error: 'Synthetic failure', details: [] };
+  const rows = Array.from({ length: 22 }, (_, i) => ({ ...warning, id: 'warning_' + i, reviewed: i % 2 === 0 }));
+  const change = { id: 'change', kind: 'change', accountKey: key, at: warning.at, reviewed: false, previous: one, incoming: correction, details: structuredClone(rawDifferences(one.raw, correction.raw)) };
+  const other = { ...warning, id: 'other', accountKey: spread.key, reviewed: false };
+  const input = { ...archive, schemaVersion: 2, accounts: [account, spread], records: [correction], audit: [...rows, change, other], conflicts: [{ previous: one, incoming: collision }] };
+  await api.importArchive(input);
+  const accountKey = 'svko-stats:account:' + key;
+  store[accountKey].verification = { status: 'failed', error: 'Latest failed check', details: [] };
+  const read = async target => JSON.parse(JSON.stringify(await target.readArchive()));
+  const before = await read(api);
+  const visible = snapshot => snapshot.audit.filter(a => !a.warningDeleted);
+  await api.updateWarnings([rows[0]], true);
+  const reopened = await read(offlineArchive('MacIntel', store));
+  assert.deepEqual(reopened.audit, input.audit.slice(1));
+  assert.ok(!JSON.stringify(reopened).includes('"warning_0"'));
+  await assert.rejects(api.updateWarnings([rows[1], rows[0]]), /Warnings have changed/);
+  await assert.rejects(api.updateWarnings([{ ...rows[1], accountKey: spread.key }], true), /Warnings have changed/);
+  assert.deepEqual((await read(api)).audit, reopened.audit);
+  await api.updateWarnings([rows[1]]);
+  const reviewed = await read(api);
+  assert.equal(reviewed.audit[0].reviewed, true);
+  assert.equal(reviewed.audit.length, reopened.audit.length);
+  await api.updateWarnings([change], true);
+  const after = await read(api);
+  assert.deepEqual(visible(after), [...reviewed.audit.filter(a => a.kind === 'reconciliation')]);
+  assert.deepEqual(after.audit.find(a => a.kind === 'change'), { ...change, warningDeleted: true });
+  for (const field of ['accounts', 'records', 'conflicts', 'settings']) assert.deepEqual(after[field], before[field]);
+  assert.equal(after.accounts.find(a => a.key === key).verification.status, 'failed');
+  assert.deepEqual(store['svko-stats:audit:warning_0'], { id: rows[0].id, accountKey: key, kind: warning.kind, warningDeleted: true });
+  assert.throws(() => validateArchive({ ...input, audit: [{ ...other, warningDeleted: true }] }), /history/);
+  const copy = offlineArchive('Win32');
+  await copy.importArchive(after);
+  assert.deepEqual((await read(copy)).audit, after.audit);
+  await api.importArchive(input);
+  assert.deepEqual((await read(api)).audit, after.audit);
+  console.log('PASS: single warning deletion, stale views, review, account isolation, preserved revisions and conflicts, failed check, reopening and JSON merges.');
+}
+
 (async () => {
+  await checkWarnings();
   for (const [platform, encoding] of [['Win32', 'utf16le'], ['MacIntel', 'utf16le'], ['Win32', 'utf16be'], ['MacIntel', 'utf8']]) {
     const archive = await checkImports(platform, encoding);
     const otherPlatform = platform === 'Win32' ? 'MacIntel' : 'Win32';
