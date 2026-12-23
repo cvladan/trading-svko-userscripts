@@ -1,6 +1,6 @@
 # SVKO Trading Statistics
 
-Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.4`.
+Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.5`.
 
 ## Open statistics
 
@@ -38,7 +38,7 @@ Account, instrument and date filters apply to the analytics views. Data use only
 - **Data:** pull controls, import progress, archive count, last successful pull, refresh, latest broker comparison, exact field differences, original-currency control totals and saved change warnings.
 - **Settings:** first calendar weekday (Sunday or Monday), reporting time zone, the number of days before the pull reminder appears, separate calendar gain/loss thresholds, USD symbol (`$` by default or `US$`), JSON backup and restore, account coverage, and preserved conflicts.
 
-Reference JSON uses one movable popover throughout Transactions, Calendar, Costs, review postings and Transfers. Drag its heading to move it, select text normally, or use **Copy JSON** to copy the complete original record. Close it with its close button, Escape or a click outside. Selecting another reference updates the same popover and retains its position. Changing views closes it. Preserved conflict JSON in Settings uses the same viewer. If clipboard access is unavailable, select and copy the JSON manually.
+Reference JSON uses one movable popover throughout Transactions, Calendar, Costs, review postings and Transfers. Its default width is 400 px, reduced from 650 px. Drag the lower-right handle to resize it in both directions, or focus that handle and use the arrow keys (10 px steps; Shift uses 40 px). Width and height are saved when resizing finishes, restored after reopening or reloading, and included in JSON backups. The size is constrained to the available viewport; the JSON content scrolls inside the window. Drag its heading to move it, select text normally, or use **Copy JSON** to copy the complete original record. Close it with its close button, Escape or a click outside. Selecting another reference updates the same popover and retains its position and size. Changing views closes it. Preserved conflict JSON in Settings uses the same viewer. If clipboard access is unavailable, select and copy the JSON manually.
 
 **Show trades only** is shared by the Calendar and Costs drilldowns. Its value is saved immediately in Tampermonkey settings, restored after closing the panel, reloading or restarting the browser, and included in JSON backups. It defaults to off for older settings. The filter changes the table and its pagination only; accounting totals and the main Transactions view remain unchanged.
 
@@ -140,6 +140,8 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Use the existing browser profile for live checks. Browser URL policy blocks on extension pages must not be bypassed. If publication is blocked, retain the working development source and report the remaining manual production installation step.
 
 ## Validation and publication status
+
+Version `0.5.5` makes the shared JSON window resizable from its lower-right handle and reduces its default width from 650 px to 400 px. The handle also supports arrow keys in 10 px steps and Shift in 40 px steps. Width and height are validated preferences, saved at the end of a pointer resize, restored in fresh panels, and included in JSON backups. Content scrolls inside the bounded window. No observer or timer was added. Syntax and the complete synthetic checks passed, including invalid dimensions and cross-platform archive transfers with a saved window size. The complete source was saved through vscode.dev in Edge on 2026-10-23; readback after reloading matched SHA-256 (LF) `ae3538bdf330e484558602bbb331dc6019df72ac463e19edbff975ce4477f455`. Live production observations confirmed changing dimensions and scrolling within the resized content. A fresh page loaded the saved 464 by 508 px size before any resize in that page. The user continued adjusting the original window during verification; their chosen size was not reset. The development file was emptied after source verification. Raw records and the universal loader were unchanged. No website publication or Git push was performed.
 
 Version `0.5.4` sets the uppercase title to 14 px, weight 400 and 2 px letter spacing. The main Close button uses a 16 px SVG icon centred in a 28 px button; its accessible name and existing close action are retained. The heading actions do not wrap internally. Other text sizes and the transaction popover close button are unchanged. Syntax and the complete synthetic checks passed. The full source was saved through vscode.dev in Edge on 2026-10-23 and verified after reloading, SHA-256 (LF) `36db6550555707352ced708c69a2b877751aa107a34f0f07290c7297abd3112d`. The installed title, button and icon had identical vertical centre coordinates. Clicking Close removed the panel, and reloading reopened it successfully. The development file was emptied after saved-source verification. Archive storage and the universal loader were unchanged; no website publication or Git push was performed.
 

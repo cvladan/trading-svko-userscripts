@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SVKO Trading Statistics
 // @namespace    cvladan.com
-// @version      0.5.4
+// @version      0.5.5
 // @description  Archive Trade Nation CFD and Spread transactions and open trading statistics from any page.
 // @author       cvladan
 // @match        https://*/*
@@ -35,7 +35,7 @@
     'trade-nation-cfd': { origin: 'https://platform-cfd.tradenation.com', label: 'CFD', method: 'GetTransactionHistoryByCurrency' },
     'trade-nation-spread': { origin: 'https://platform.tradenation.com', label: 'Spread', method: 'GetTransactionHistory' },
   };
-  const VERSION = '0.5.4';
+  const VERSION = '0.5.5';
   const PREFIX = 'svko-stats:';
   const CATEGORIES = ['Trade P/L', 'Funding charges', 'Funding received', 'Dividends', 'Subscriptions', 'Commissions', 'Other adjustments'];
   let panel = null, activeJob = null, Plot = null;
@@ -279,6 +279,8 @@
 
   function preferences(value = {}) {
     const settings = { weekStart: value.weekStart ?? 0, zone: value.zone || '', reminderDays: value.reminderDays ?? 3, usdSymbol: value.usdSymbol ?? '$', period: value.period ?? '30', account: value.account ?? '', gainThreshold: value.gainThreshold ?? 60, lossThreshold: value.lossThreshold ?? 40 };
+    settings.sourceSize = value.sourceSize == null ? null : { width: value.sourceSize.width, height: value.sourceSize.height };
+    if (settings.sourceSize && (Array.isArray(value.sourceSize) || !Object.values(settings.sourceSize).every(size => typeof size === 'number' && Number.isFinite(size) && size > 0 && size <= 10000))) throw Error('Invalid saved JSON window size.');
     settings.tradesOnly = value.tradesOnly ?? false;
     if (typeof settings.tradesOnly !== 'boolean') throw Error('Invalid trades only preference.');
     settings.calendarMonth = value.calendarMonth ?? '';
@@ -762,8 +764,10 @@
       .body[data-view="Calendar"]>.details:empty{display:none}
       .filters select,.filters input{padding-top:4px;padding-bottom:4px}
       .calendar-notes{margin:6px 0 0;cursor:help;width:fit-content;text-decoration:underline dotted;text-underline-offset:3px}
-      .source-popover{position:fixed;inset:auto;margin:0;width:650px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;border:1px solid #cfd6df;border-radius:9px;background:#fff;color:#202b39;box-shadow:0 8px 32px #0004;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
+      .source-popover{position:fixed;inset:auto;margin:0;width:400px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;border:1px solid #cfd6df;border-radius:9px;background:#fff;color:#202b39;box-shadow:0 8px 32px #0004;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
       .source-popover:popover-open{display:flex;flex-direction:column}
+      .source-resize{position:absolute;right:2px;bottom:2px;width:20px;height:20px;padding:0;border:0;background:#fff;display:grid;place-items:center;cursor:nwse-resize;touch-action:none}
+      .source-resize::after{content:"";width:9px;height:9px;border-right:2px solid #8a96a3;border-bottom:2px solid #8a96a3}
       .source-header{flex-shrink:0;position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border-bottom:1px solid #e2e6ec;cursor:move;touch-action:none;user-select:none}
       .details h2:focus{outline:none}.source-header h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.source-header button{flex-shrink:0}.source-content{min-height:0;overflow:auto;padding:0 14px 24px;user-select:text}.source-content pre{margin:12px 0 0}.source-message{font-size:12px}.trades-filter{display:flex;align-items:center;gap:7px;margin:12px 0}
     `;
@@ -921,6 +925,39 @@
         });
         const close = button('×', () => sourcePopover.hidePopover(), 'close'); close.setAttribute('aria-label', 'Close original transaction');
         header.append(title, message, copy, close); sourcePopover.append(header, content); dialog.append(sourcePopover);
+        const resize = button('', () => {}, 'source-resize');
+        resize.setAttribute('aria-label', 'Resize JSON window'); resize.title = 'Drag to resize, or use the arrow keys';
+        sourcePopover.append(resize);
+        function resizeSource(width, height) {
+          const rect = sourcePopover.getBoundingClientRect(), maxWidth = Math.max(1, window.innerWidth - rect.left - 12), maxHeight = Math.max(1, window.innerHeight - rect.top - 12);
+          sourcePopover.style.width = Math.max(Math.min(320, maxWidth), Math.min(width, maxWidth)) + 'px';
+          sourcePopover.style.height = Math.max(Math.min(180, maxHeight), Math.min(height, maxHeight)) + 'px';
+        }
+        function saveSourceSize() {
+          const rect = sourcePopover.getBoundingClientRect();
+          saveSelection({ sourceSize: { width: Math.round(rect.width), height: Math.round(rect.height) } });
+        }
+        let resizing = null;
+        resize.onpointerdown = event => {
+          if (event.button !== 0) return;
+          const rect = sourcePopover.getBoundingClientRect();
+          resizing = { x: event.clientX, y: event.clientY, width: rect.width, height: rect.height };
+          resize.setPointerCapture(event.pointerId); event.preventDefault();
+        };
+        resize.onpointermove = event => { if (resizing) resizeSource(resizing.width + event.clientX - resizing.x, resizing.height + event.clientY - resizing.y); };
+        resize.onpointerup = resize.onpointercancel = event => {
+          if (!resizing) return;
+          resizing = null; saveSourceSize();
+          if (resize.hasPointerCapture(event.pointerId)) resize.releasePointerCapture(event.pointerId);
+        };
+        resize.onlostpointercapture = () => { if (resizing) { resizing = null; saveSourceSize(); } };
+        resize.onkeydown = event => {
+          if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+          event.preventDefault(); event.stopPropagation();
+          const rect = sourcePopover.getBoundingClientRect(), step = event.shiftKey ? 40 : 10;
+          resizeSource(rect.width + (event.key === 'ArrowRight' ? step : event.key === 'ArrowLeft' ? -step : 0), rect.height + (event.key === 'ArrowDown' ? step : event.key === 'ArrowUp' ? -step : 0));
+          saveSourceSize();
+        };
         let drag = null;
         header.onpointerdown = event => {
           if (event.button !== 0 || event.target.closest('button')) return;
@@ -931,6 +968,10 @@
         header.onpointermove = event => { if (drag) positionSource(event.clientX - drag.x, event.clientY - drag.y); };
         header.onpointerup = event => { drag = null; if (header.hasPointerCapture(event.pointerId)) header.releasePointerCapture(event.pointerId); };
         header.onlostpointercapture = () => { drag = null; };
+      }
+      if (archive.settings.sourceSize) {
+        sourcePopover.style.width = archive.settings.sourceSize.width + 'px';
+        sourcePopover.style.height = archive.settings.sourceSize.height + 'px';
       }
       sourcePopover.querySelector('h3').textContent = title;
       sourcePopover.setAttribute('aria-label', title);

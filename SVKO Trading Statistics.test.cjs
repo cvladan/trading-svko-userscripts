@@ -226,6 +226,9 @@ const completeBesideSplit = [...split, ...split.slice(0, 1).map(r => ({ ...r, ra
 const exactFirst = analyse(completeBesideSplit.map((r, i) => i === 1 || i === 6 ? { ...r, raw: { ...r.raw, TransactionDate: '10/09/26 22:01:37' } } : r), 'UTC');
 assert.equal(exactFirst.events.filter(e => !e.adjacent).length, 1);
 assert.ok(exactFirst.issues.length);
+assert.equal(moduleStub.exports.preferences().sourceSize, null);
+assert.deepEqual(JSON.parse(JSON.stringify(moduleStub.exports.preferences({ sourceSize: { width: 480, height: 430 } }).sourceSize)), { width: 480, height: 430 });
+for (const sourceSize of [[], {}, 'wide', { width: 0, height: 300 }, { width: 400, height: Infinity }, { width: '400', height: 300 }, { width: 400, height: 10001 }]) assert.throws(() => moduleStub.exports.preferences({ sourceSize }), /JSON window size/);
 assert.equal(moduleStub.exports.preferences().tradesOnly, false);
 assert.equal(moduleStub.exports.preferences({ tradesOnly: true }).tradesOnly, true);
 assert.equal(moduleStub.exports.preferences(JSON.parse(JSON.stringify({ tradesOnly: true }))).tradesOnly, true);
@@ -454,6 +457,7 @@ async function checkImports(platform, encoding) {
   const auditBackup = await api.readArchive();
   store['svko-stats:settings'].transferOverrides = structuredClone(manual);
   store['svko-stats:settings'].calendarMonth = '2026-08';
+  store['svko-stats:settings'].sourceSize = { width: 480, height: 430 };
   const cashBackup = await api.readArchive();
   api.validateArchive(cashBackup);
   await api.importArchive(JSON.parse(JSON.stringify(cashBackup)));
