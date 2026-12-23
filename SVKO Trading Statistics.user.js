@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SVKO Trading Statistics
 // @namespace    cvladan.com
-// @version      0.4.4
+// @version      0.5.0
 // @description  Archive Trade Nation CFD and Spread transactions and open trading statistics from any page.
 // @author       cvladan
 // @match        https://*/*
@@ -35,7 +35,7 @@
     'trade-nation-cfd': { origin: 'https://platform-cfd.tradenation.com', label: 'CFD', method: 'GetTransactionHistoryByCurrency' },
     'trade-nation-spread': { origin: 'https://platform.tradenation.com', label: 'Spread', method: 'GetTransactionHistory' },
   };
-  const VERSION = '0.4.4';
+  const VERSION = '0.5.0';
   const PREFIX = 'svko-stats:';
   const CATEGORIES = ['Trade P/L', 'Funding charges', 'Funding received', 'Dividends', 'Subscriptions', 'Commissions', 'Other adjustments'];
   let panel = null, activeJob = null, Plot = null;
@@ -279,6 +279,8 @@
 
   function preferences(value = {}) {
     const settings = { weekStart: value.weekStart ?? 0, zone: value.zone || '', reminderDays: value.reminderDays ?? 3, usdSymbol: value.usdSymbol ?? '$', period: value.period ?? '30', account: value.account ?? '', gainThreshold: value.gainThreshold ?? 60, lossThreshold: value.lossThreshold ?? 40 };
+    settings.tradesOnly = value.tradesOnly ?? false;
+    if (typeof settings.tradesOnly !== 'boolean') throw Error('Invalid trades only preference.');
     settings.calendarMonth = value.calendarMonth ?? '';
     if (typeof settings.calendarMonth !== 'string' || settings.calendarMonth && !/^\d{4}-(?:0[1-9]|1[0-2])$/.test(settings.calendarMonth)) throw Error('Invalid saved calendar month.');
     const overrides = value.transferOverrides ?? {};
@@ -746,7 +748,7 @@
       .source-popover{position:fixed;inset:auto;margin:0;width:650px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;border:1px solid #cfd6df;border-radius:9px;background:#fff;color:#202b39;box-shadow:0 8px 32px #0004;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
       .source-popover:popover-open{display:flex;flex-direction:column}
       .source-header{flex-shrink:0;position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border-bottom:1px solid #e2e6ec;cursor:move;touch-action:none;user-select:none}
-      .details h2:focus{outline:none}.source-header h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.source-header button{flex-shrink:0}.source-content{min-height:0;overflow:auto;padding:0 14px 24px;user-select:text}.source-content pre{margin:12px 0 0}.source-message{font-size:12px}
+      .details h2:focus{outline:none}.source-header h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.source-header button{flex-shrink:0}.source-content{min-height:0;overflow:auto;padding:0 14px 24px;user-select:text}.source-content pre{margin:12px 0 0}.source-message{font-size:12px}.trades-filter{display:flex;align-items:center;gap:7px;margin:12px 0}
     `;
     shadow.append(style, dialog); document.documentElement.append(host);
     const previousFocus = document.activeElement;
@@ -923,22 +925,28 @@
       heading.tabIndex = -1; heading.focus({ preventScroll: true });
       dialog.scrollTo({ top: dialog.scrollTop + detail.getBoundingClientRect().top - dialog.getBoundingClientRect().top - top.offsetHeight - 16, behavior: 'instant' });
     }
-    function transactions(parent, rows) {
+    function transactions(parent, rows, drilldown = false) {
       let index = 0;
       const area = element('div'), pager = element('div', undefined, 'pager'), label = element('span', '', 'muted');
       const sorted = [...rows].sort((a,b) => (b.ms || 0) - (a.ms || 0));
       const prev = button('Previous', () => { index--; draw(); }), next = button('Next', () => { index++; draw(); });
+      if (drilldown) {
+        const toggle = element('input'); toggle.type = 'checkbox'; toggle.checked = archive.settings.tradesOnly;
+        const control = element('label', undefined, 'trades-filter'); control.append(toggle, document.createTextNode('Show trades only')); parent.append(control);
+        toggle.onchange = () => { saveSelection({ tradesOnly: toggle.checked }); index = 0; draw(); };
+      }
       pager.append(prev, label, next); parent.append(area, pager);
       function draw() {
         sourcePopover?.hidePopover();
         area.replaceChildren();
-        table(area, ['Date / time', 'Instrument / description', 'Category', 'Quantity', 'Original P/L', 'USD', 'Reference'], sorted.slice(index * 100, index * 100 + 100).map(row => {
+        const visible = drilldown && archive.settings.tradesOnly ? sorted.filter(row => row.category === 'Trade P/L') : sorted;
+        table(area, ['Date / time', 'Instrument / description', 'Category', 'Quantity', 'Original P/L', 'USD', 'Reference'], visible.slice(index * 100, index * 100 + 100).map(row => {
           const ref = button(String(row.raw.RefID), () => sourceDetails(row)); ref.title = 'Show all original fields';
           return [row.ms === undefined ? row.raw.TransactionDate : new Intl.DateTimeFormat('en-GB', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' }).format(row.ms), row.raw.Description, row.category + (row.issue ? ' · ' + row.issue : ''), row.raw.Amount,
             money(row.cents, /^[A-Z]{3}$/.test(row.currency) ? row.currency : 'USD'), row.usd === null ? row.convertedGroup ? 'Group ' + money(row.convertedGroup.cents) : 'N/A' : money(row.usd), ref];
         }));
-        prev.disabled = index === 0; next.disabled = (index + 1) * 100 >= sorted.length;
-        label.textContent = `Page ${index + 1} of ${Math.max(1, Math.ceil(sorted.length / 100))} · ${sorted.length} records`;
+        prev.disabled = index === 0; next.disabled = (index + 1) * 100 >= visible.length;
+        label.textContent = `Page ${index + 1} of ${Math.max(1, Math.ceil(visible.length / 100))} · ${visible.length} records`;
       }
       draw();
     }
@@ -1055,7 +1063,7 @@
         const cell = button('', () => {
           detail.replaceChildren(element('h2', 'Transactions on ' + selectedDay));
           if (value) detail.append(element('p', `P/L ${money(value.pl)} · Adjustments ${money(value.adjustments)} · Total ${money(amount)}`));
-          transactions(detail, summary.rows.filter(r => r.day === selectedDay));
+          transactions(detail, summary.rows.filter(r => r.day === selectedDay), true);
           scrollToDetails(detail);
         }, 'day' + (day < first || day > last ? ' outside' : '') + calendarShade(amount, gainThreshold, lossThreshold, value?.trades || 0) + (value?.incomplete ? ' incomplete' : ''));
         cell.setAttribute('aria-label', day + (value ? ' ' + money(amount) + ', ' + value.trades + ' closed trades' : ', no stored activity'));
@@ -1084,7 +1092,7 @@
         area.replaceChildren();
         const headers = ['Instrument', 'Funding paid', 'Funding received', 'Net funding', 'Postings'];
         const node = table(area, headers, [...byMarket].sort((a,b) => fundingSort.direction * compareFunding(a, b, fundingSort.column)).map(([market,r]) => [button(market, () => {
-          details.replaceChildren(element('h2', market)); transactions(details, summary.rows.filter(row => row.raw.Description === market));
+          details.replaceChildren(element('h2', market)); transactions(details, summary.rows.filter(row => row.raw.Description === market), true);
           scrollToDetails(details);
         }), money(r.paid), money(r.received), money(r.paid + r.received), r.count]));
         [...node.tHead.rows[0].cells].forEach((cell, column) => {

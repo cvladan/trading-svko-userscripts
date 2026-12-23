@@ -226,6 +226,11 @@ const completeBesideSplit = [...split, ...split.slice(0, 1).map(r => ({ ...r, ra
 const exactFirst = analyse(completeBesideSplit.map((r, i) => i === 1 || i === 6 ? { ...r, raw: { ...r.raw, TransactionDate: '10/09/26 22:01:37' } } : r), 'UTC');
 assert.equal(exactFirst.events.filter(e => !e.adjacent).length, 1);
 assert.ok(exactFirst.issues.length);
+assert.equal(moduleStub.exports.preferences().tradesOnly, false);
+assert.equal(moduleStub.exports.preferences({ tradesOnly: true }).tradesOnly, true);
+assert.equal(moduleStub.exports.preferences(JSON.parse(JSON.stringify({ tradesOnly: true }))).tradesOnly, true);
+for (const tradesOnly of ['true', 1, {}, []]) assert.throws(() => moduleStub.exports.preferences({ tradesOnly }), /trades only/);
+console.log('PASS: adjacent FX groups, unique matching, account and day isolation, ambiguous candidates, incomplete amounts, exact matches first and persistent trades only preference.');
 const unmatched = analyse([entry(raw('Funding Charges', '-5', 'EUR'))], 'UTC');
 assert.equal(unmatched.issues.length, 1);
 assert.equal(summarise(unmatched, filter).total, 0);
@@ -256,7 +261,7 @@ assert.equal(mergeBatch(initial.writes, [collision]).conflicts.length, 1);
 assert.equal(Object.keys(mergeBatch(initial.writes, [{ ...one, accountKey: 'trade-nation-cfd:200' }]).writes).length, 1);
 assert.ok(recordKey(key, one.raw).includes(key));
 
-const archive = { format: 'svko-trading-statistics', schemaVersion: 1, accounts: [account], records: fixtures.map(entry), settings: { weekStart: 1, zone: 'Europe/Belgrade', reminderDays: 10, usdSymbol: 'US$', gainThreshold: 75, lossThreshold: 45, account: key, ...savedPeriod }, conflicts: [] };
+const archive = { format: 'svko-trading-statistics', schemaVersion: 1, accounts: [account], records: fixtures.map(entry), settings: { tradesOnly: true, weekStart: 1, zone: 'Europe/Belgrade', reminderDays: 10, usdSymbol: 'US$', gainThreshold: 75, lossThreshold: 45, account: key, ...savedPeriod }, conflicts: [] };
 assert.equal(validateArchive(JSON.parse(JSON.stringify(archive))).records.length, fixtures.length);
 assert.throws(() => validateArchive({ ...archive, schemaVersion: 99 }), /format/);
 assert.throws(() => validateArchive({ ...archive, records: [{ ...one, accountKey: 'wrong' }] }), /account/);
@@ -413,9 +418,11 @@ async function checkImports() {
   assert.equal((await api.readArchive()).records.length, 101);
   const saved = await api.readArchive();
   assert.equal(saved.settings.weekStart, 1); assert.equal(saved.settings.reminderDays, 10); assert.equal(saved.settings.usdSymbol, 'US$');
+  assert.equal(saved.settings.tradesOnly, true);
   assert.equal(saved.settings.gainThreshold, 75); assert.equal(saved.settings.lossThreshold, 45);
   assert.equal(saved.settings.account, key); assert.equal(saved.settings.period, 'custom'); assert.equal(saved.settings.customFrom, '2026-04-01'); assert.equal(saved.settings.customTo, '2026-04-30');
   await api.importArchive(JSON.parse(JSON.stringify(saved)));
+  assert.equal((await api.readArchive()).settings.tradesOnly, true);
   assert.equal((await api.readArchive()).records.length, 101);
   assert.throws(() => api.validateArchive({ ...archive, accounts: [{ ...account, completedAt: 'not a date' }] }), /coverage/);
   assert.throws(() => api.validateArchive({ ...archive, accounts: [account, account] }), /Duplicate/);
