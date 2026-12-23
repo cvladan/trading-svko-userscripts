@@ -1310,8 +1310,9 @@
       if (summary.issues.length || archive.conflicts.length) {
         const warning = element('div', undefined, 'warning');
         warning.append(element('span', `${summary.issues.length} selected postings need review; ${archive.conflicts.length} preserved conflicts. USD totals may be incomplete. `), button('Review postings', () => {
+          const issues = summary.issues;
           page = 'Transactions'; render();
-          const review = element('section', undefined, 'details'); review.append(element('h2', 'Postings requiring review')); transactions(review, summary.issues); body.prepend(review);
+          const review = element('section', undefined, 'details'); review.append(element('h2', 'Postings requiring review')); transactions(review, issues); body.prepend(review); scrollToDetails(review);
         })); body.append(warning);
       }
       if (!archive.records.length) { body.append(element('p', 'Your archive is empty. Open the Trade Nation CFD or Spread USD platform to collect history, or import a JSON archive in Settings.', 'empty')); return; }
