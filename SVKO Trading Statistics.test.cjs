@@ -185,6 +185,47 @@ assert.equal(summarise(grouped, filter).total, -15);
 assert.equal(grouped.rows[0].usd, null);
 assert.equal(grouped.rows[0].convertedGroup.cents, -15);
 assert.equal(grouped.issues.length, 0);
+// A broker batch can straddle adjacent seconds without losing its exact group total.
+const split = [
+  raw('Funding Charges', '-0.49', 'DKK', 'Danish shares'),
+  raw('Funding Charges', '-0.49', 'DKK', 'Danish shares'),
+  raw('Fund receivable', '0.49', 'DKK', 'Currency conversion to DKK-C from USD-C @ 6.4'),
+  raw('Fund payable', '-0.08', 'USD', 'Currency conversion from USD-C to DKK-C @ 6.4'),
+  raw('Fund receivable', '0.49', 'DKK', 'Currency conversion to DKK-C from USD-C @ 6.4', { TransactionDate: '10/09/26 22:01:37' }),
+  raw('Fund payable', '-0.08', 'USD', 'Currency conversion from USD-C to DKK-C @ 6.4', { TransactionDate: '10/09/26 22:01:37' }),
+].map(entry);
+const splitSnapshot = JSON.stringify(split);
+for (const entries of [split, [...split].reverse()]) {
+  const result = analyse(entries, 'UTC');
+  assert.equal(result.issues.length, 0);
+  assert.equal(result.events.length, 1);
+  assert.equal(result.events[0].cents, -16);
+  assert.equal(result.events[0].adjacent, true);
+  assert.equal(result.rows.filter(r => r.category === 'Funding charges').every(r => r.usd === null), true);
+}
+assert.equal(JSON.stringify(split), splitSnapshot);
+for (const change of [
+  (r, i) => i > 3 ? { ...r, accountKey: 'trade-nation-spread:100' } : r,
+  (r, i) => i > 3 ? { ...r, raw: { ...r.raw, TransactionDate: '10/09/26 22:01:38' } } : r,
+  (r, i) => i === 1 ? { ...r, raw: { ...r.raw, Description: 'Other shares' } } : r,
+  (r, i) => i === 1 ? { ...r, raw: { ...r.raw, Action: 'Trade payable' } } : r,
+  (r, i) => i === 4 ? { ...r, raw: { ...r.raw, ProfitLoss: '0.48' } } : r,
+  (r, i) => i === 5 ? { ...r, raw: { ...r.raw, ProfitLoss: '1.00' } } : r,
+]) {
+  const result = analyse(split.map(change), 'UTC');
+  assert.equal(result.events.length, 0);
+  assert.ok(result.issues.length);
+}
+const ambiguousSplit = [...split, ...split.slice(4).map(r => ({ ...r, raw: { ...r.raw, RefID: r.raw.RefID + 'x', TransactionDate: '10/09/26 22:01:35' } }))];
+assert.equal(analyse(ambiguousSplit, 'UTC').events.length, 0);
+const midnightSplit = split.map((r, i) => ({ ...r, raw: { ...r.raw, TransactionDate: i > 3 ? '11/09/26 00:00:00' : '10/09/26 23:59:59' } }));
+assert.equal(analyse(midnightSplit, 'Europe/London').events.length, 0);
+const ambiguousClockSplit = split.map((r, i) => ({ ...r, raw: { ...r.raw, TransactionDate: i > 3 ? '25/10/26 01:01:37' : '25/10/26 01:01:36' } }));
+assert.equal(analyse(ambiguousClockSplit, 'Europe/London').events.length, 0);
+const completeBesideSplit = [...split, ...split.slice(0, 1).map(r => ({ ...r, raw: { ...r.raw, RefID: r.raw.RefID + 'extra' } }))];
+const exactFirst = analyse(completeBesideSplit.map((r, i) => i === 1 || i === 6 ? { ...r, raw: { ...r.raw, TransactionDate: '10/09/26 22:01:37' } } : r), 'UTC');
+assert.equal(exactFirst.events.filter(e => !e.adjacent).length, 1);
+assert.ok(exactFirst.issues.length);
 const unmatched = analyse([entry(raw('Funding Charges', '-5', 'EUR'))], 'UTC');
 assert.equal(unmatched.issues.length, 1);
 assert.equal(summarise(unmatched, filter).total, 0);

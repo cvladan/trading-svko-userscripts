@@ -135,30 +135,61 @@
         events.push({ day: row.day, ms: row.ms, accountKey: row.accountKey, market: String(raw.Description), category: row.category, cents, rows: [row] });
       }
     }
-    for (const group of groups.values()) {
+    const sum = entries => entries.reduce((total, row) => addMoney(total, row.cents), 0);
+    function match(group) {
       const economic = group.filter(r => CATEGORIES.includes(r.category));
       const foreign = economic[0]?.currency;
       const legs = group.filter(r => r.category === 'Conversion');
       const usdLegs = legs.filter(r => r.currency === 'USD');
       const nativeLegs = legs.filter(r => r.currency === foreign);
-      const sum = a => a.reduce((total, r) => addMoney(total, r.cents), 0);
       const signature = r => canonical([r.category, r.raw.Description]);
       const canMatch = economic.length && economic.length + legs.length === group.length &&
         new Set(economic.map(signature)).size === 1 && usdLegs.length && nativeLegs.length &&
         legs.every(r => r.currency === 'USD' || r.currency === foreign) && addMoney(sum(economic), sum(nativeLegs)) === 0 &&
         (sum(economic) === 0 ? sum(usdLegs) === 0 : Math.sign(sum(economic)) === Math.sign(sum(usdLegs)));
-      if (canMatch) {
-        const first = economic[0], cents = sum(usdLegs);
-        const event = { day: first.day, ms: first.ms, accountKey: first.accountKey, market: String(first.raw.Description), category: first.category, cents, rows: economic };
-        events.push(event);
-        for (const row of group) row.convertedGroup = event;
-        // A group total is exact; distributing rounded USD cents between individual postings would be an estimate.
-        if (economic.length === 1) first.usd = cents;
-      } else {
-        for (const row of group) if (CATEGORIES.includes(row.category) || row.category === 'Conversion') {
-          row.issue = 'Unmatched currency conversion';
-          if (!issues.includes(row)) issues.push(row);
-        }
+      return canMatch ? { economic, cents: sum(usdLegs) } : null;
+    }
+    function applyMatch(group, matched, adjacent = false) {
+      const { economic, cents } = matched, first = economic[0];
+      const event = { day: first.day, ms: first.ms, accountKey: first.accountKey, market: String(first.raw.Description), category: first.category, cents, rows: economic, adjacent };
+      events.push(event);
+      for (const row of group) row.convertedGroup = event;
+      // A group total is exact; distributing rounded USD cents between individual postings would be an estimate.
+      if (economic.length === 1) first.usd = cents;
+    }
+    const unmatched = new Map();
+    for (const [key, group] of groups) {
+      const matched = match(group);
+      if (matched) applyMatch(group, matched);
+      else unmatched.set(key, group);
+    }
+    // Retry only complete, mutually unique groups split across two adjacent seconds.
+    const neighbours = new Map(), candidates = new Map();
+    for (const [key, group] of unmatched) {
+      const [accountKey, , currency] = JSON.parse(key);
+      neighbours.set(canonical([accountKey, group[0].ms, currency]), key);
+    }
+    for (const [key, group] of unmatched) {
+      const [accountKey, , currency] = JSON.parse(key), matches = [];
+      for (const offset of [-1000, 1000]) {
+        const otherKey = neighbours.get(canonical([accountKey, group[0].ms + offset, currency]));
+        if (!otherKey) continue;
+        const combined = [...group, ...unmatched.get(otherKey)];
+        if (combined.some(row => row.issue) || new Set(combined.map(row => row.day)).size !== 1) continue;
+        const matched = match(combined);
+        if (matched && matched.economic.every(row => Math.sign(row.cents) === Math.sign(matched.cents))) matches.push({ key: otherKey, combined, matched });
+      }
+      candidates.set(key, matches);
+    }
+    for (const [key, matches] of candidates) {
+      if (matches.length !== 1 || unmatched.get(key)[0].convertedGroup) continue;
+      const candidate = matches[0], reverse = candidates.get(candidate.key);
+      if (reverse?.length === 1 && reverse[0].key === key) applyMatch(candidate.combined, candidate.matched, true);
+    }
+    for (const group of unmatched.values()) for (const row of group) {
+      if (!row.convertedGroup && (CATEGORIES.includes(row.category) || row.category === 'Conversion')) {
+        row.issue = 'Unmatched currency conversion';
+        if (!issues.includes(row)) issues.push(row);
       }
     }
     for (const row of rows) if (row.category === 'Conversion' && !row.convertedGroup && !row.issue) {
