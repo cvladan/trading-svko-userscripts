@@ -49,7 +49,13 @@ The permanent universal loader is documented in [SVKO Dev.md](SVKO%20Dev.md#perm
 4. Preserve storage. Development and production have separate identities and settings, and publication does not authorize migrating or resetting them.
 5. Update the target guide, `SVKO Dev.md`, and this runbook with what actually completed. Distinguish a source save, a full source comparison, enabled state, and live production validation. Report any remaining user step clearly.
 
-## Current internal installation: 2026-10-23
+## Current internal installation: 2026-12-23
+
+### SVKO Trading Statistics
+
+On 2026-12-23, the complete version `0.5.8` was copied into the production repository file and saved to the existing Tampermonkey entry through vscode.dev in Edge. After the editor reloaded, the entire installed source matched both local files, SHA-256 (LF) `6ab700a2cf3e37263aa3144fedf52aaae1b36af560cb73892a3e9a5b3a3a30da`. Syntax and synthetic tests passed. Both entries opened panels on the same page. Data showed the empty state in one and **Del** and **Del all** beside existing warnings in the other. No live warnings were deleted. The user explicitly requested that the development file stay populated. The universal loader and separate archives were left intact.
+
+## Historical publication: 2026-10-23
 
 ### SVKO Trading Statistics
 

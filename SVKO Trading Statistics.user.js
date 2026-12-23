@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SVKO Trading Statistics
 // @namespace    cvladan.com
-// @version      0.5.7
+// @version      0.5.8
 // @description  Archive Trade Nation CFD and Spread transactions and open trading statistics from any page.
 // @author       cvladan
 // @icon         https://tradenation.com/favicon-32x32.png
@@ -36,7 +36,7 @@
     'trade-nation-cfd': { origin: 'https://platform-cfd.tradenation.com', label: 'CFD', method: 'GetTransactionHistoryByCurrency' },
     'trade-nation-spread': { origin: 'https://platform.tradenation.com', label: 'Spread', method: 'GetTransactionHistory' },
   };
-  const VERSION = '0.5.7';
+  const VERSION = '0.5.8';
   const PREFIX = 'svko-stats:';
   const CATEGORIES = ['Trade P/L', 'Funding charges', 'Funding received', 'Dividends', 'Subscriptions', 'Commissions', 'Other adjustments'];
   let panel = null, activeJob = null, Plot = null;
@@ -1266,7 +1266,10 @@
       const actions = element('div', undefined, 'actions');
       const review = button('Mark saved warnings as reviewed', () => save(audit.filter(a => !a.reviewed)));
       review.disabled = audit.every(a => a.reviewed);
-      actions.append(review);
+      const delAll = button('Del all', () => save(audit, true), 'negative');
+      delAll.title = `Permanently delete all saved warnings for ${filter.account || 'all accounts'} across all pages (${audit.length})`;
+      delAll.setAttribute('aria-label', delAll.title);
+      actions.append(review, delAll);
       parent.append(actions);
       const area = element('div'), pager = element('div', undefined, 'pager'), label = element('span');
       const previous = button('Previous warnings', () => { index--; draw(); }), next = button('Next warnings', () => { index++; draw(); });

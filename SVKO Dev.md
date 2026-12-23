@@ -1,6 +1,8 @@
 # SVKO Dev
 
-The development slot is empty and available. The installed SVKO Dev loader remains enabled and unchanged.
+Active target: **SVKO Trading Statistics**. Guide: [SVKO Trading Statistics.md](SVKO%20Trading%20Statistics.md). Version `0.5.8` is in [SVKO Dev.user.js](SVKO%20Dev.user.js) for continued development. Keep this slot occupied until the user finishes the other Trading Statistics tasks. Production also runs `0.5.8`. The user chose to keep both entries active. The development source uses the normal launch fragment and the separate development archive. No test fixtures remain.
+
+On 2026-12-23, the complete version `0.5.8` was copied into the production repository file and saved to the existing Tampermonkey entry through vscode.dev in Edge. After the editor reloaded, the entire installed source matched both local files, SHA-256 (LF) `6ab700a2cf3e37263aa3144fedf52aaae1b36af560cb73892a3e9a5b3a3a30da`. Syntax and synthetic tests passed. Both entries opened panels on the same page. Data showed the empty state in one and **Del** and **Del all** beside existing warnings in the other. No live warnings were deleted. The user explicitly requested that the development file stay populated. The universal loader and separate archives were left intact.
 
 Last completed target: **SVKO Trading Statistics** 0.5.7. Guide: [SVKO Trading Statistics.md](SVKO%20Trading%20Statistics.md).
 

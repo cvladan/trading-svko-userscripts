@@ -1,6 +1,6 @@
 # SVKO Trading Statistics
 
-Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.7`.
+Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.8`. The user kept the same source in [SVKO Dev.user.js](SVKO%20Dev.user.js) for continued development. Each entry has its own archive. When both are active, closing the top panel reveals the other one.
 
 The userscript entry uses the official Trade Nation 32 px favicon: `https://tradenation.com/favicon-32x32.png`.
 
@@ -85,7 +85,7 @@ A detected source change is saved with both complete versions and its field diff
 
 Source changes and failed or differing export checks create a persistent warning history and a Tampermonkey notification. The notification contains a summary; selecting it opens Data. The header retains a Data reminder and the Data tab retains warning details even if browser or operating-system notification settings suppress the notification. **Mark saved warnings as reviewed** acknowledges the selected account's warnings without deleting them. A later matching check does not erase earlier changes.
 
-Open **Data → Saved warnings and source changes**. **Del** immediately removes one warning beside its review status.
+Open **Data → Saved warnings and source changes**. **Del** immediately removes one warning beside its review status. **Del all** immediately removes all reviewed and unreviewed warnings for the selected account across every page. With **All accounts** selected, it covers every account. Neither button asks for confirmation. The account filter determines the scope. Date and instrument filters have no effect.
 
 Deleting warnings leaves the latest broker result, coverage, transactions and conflicts unchanged. A failed check still appears until a new check updates it. **Show preserved source changes** opens both versions of changed transactions after you delete their warnings. These changes no longer count towards the warning total.
 
@@ -121,7 +121,7 @@ JSON archives are portable between Windows and macOS in either direction. The ar
 
 **Import JSON archive** validates the format before writing and merges by reference. Older backups do not overwrite newer records. Failed imports leave account coverage incomplete; retrying the same backup resumes safely. Unknown schema versions and conflicting references within a file are rejected. A successful import restores the saved display preferences. Older backups without the new preferences use a 3 day pull reminder and `$`. Other open panels use **Refresh view** to read updated storage.
 
-The script removes the contents of deleted broker warnings and keeps their identifiers locally to prevent an older backup from restoring them in the same archive. New JSON exports omit those warnings and identifiers. An older backup can still restore them in a fresh profile. Both source versions remain in the exported journal with `warningDeleted` set to true when the associated warning was removed. A merge preserves the existing local warning state. New broker checks can create new warnings.
+Version `0.5.8` removes the contents of deleted broker warnings and keeps their identifiers locally to prevent an older backup from restoring them in the same archive. New JSON exports omit those warnings and identifiers. An older backup can still restore them in a fresh profile. Both source versions remain in the exported journal with `warningDeleted` set to true when the associated warning was removed. A merge preserves the existing local warning state. New broker checks can create new warnings.
 
 Removing the userscript or browser profile may remove its archive. Development and production have separate GM storage. Export the development archive before switching to production, then import that JSON from the production panel.
 
@@ -141,13 +141,17 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Register only the menu and check the explicit launch fragment on unrelated websites. No archive reads, DOM insertion, chart execution, broker requests, timers or observers before activation.
 - Broker requests must remain read-only and sequential. Never invoke trading methods. Retain the narrow, temporary account-label observer; do not observe the body or whole document or add periodic polling.
 - Preserve every raw field, separate accounts and retain conflicts. Never hide unknown categories, fabricate exchange rates or distribute rounded group conversions as exact individual amounts.
-- Run the complete broker export comparison after every broker pull and after a matching-account JSON restore. Never inherit a fresh verification claim from a backup, treat a failed check as matched, delete missing references or compare only totals. Preserve both raw versions of detected changes. Retain all warnings until the user explicitly clicks Del. Never delete warnings from a live archive during development or testing.
+- Run the complete broker export comparison after every broker pull and after a matching-account JSON restore. Never inherit a fresh verification claim from a backup, treat a failed check as matched, delete missing references or compare only totals. Preserve both raw versions of detected changes. Retain all warnings until the user explicitly clicks Del or Del all. Never delete warnings from a live archive during development or testing.
 - Keep integer-cent arithmetic and original quantity fields distinct. Do not expose private source data through HTML interpolation. Keep the panel in a closed shadow root and render imported strings as text.
 - Keep font sizes unchanged throughout the panel, especially the smallest calendar breakdown text, unless the user explicitly requests a change. The user requested a 14 px title, 400 weight and 2 px letter spacing in version 0.5.4. Preserve the original calendar cell aspect ratio by reducing width and height together. Reduce spacing, keep the grid centred, and retain scrolling when fixed-size text cannot fit safely.
 - Maintain the single runnable Node check below using synthetic data. Do not add live account data, credentials or financial exports to this repository.
 - Use the existing browser profile for live checks. Browser URL policy blocks on extension pages must not be bypassed. If publication is blocked, retain the working development source and report the remaining manual production installation step.
 
 ## Validation and publication status
+
+On 2026-12-23, the complete version `0.5.8` was copied into the production repository file and saved to the existing Tampermonkey entry through vscode.dev in Edge. After the editor reloaded, the entire installed source matched both local files, SHA-256 (LF) `6ab700a2cf3e37263aa3144fedf52aaae1b36af560cb73892a3e9a5b3a3a30da`. Syntax and synthetic tests passed. Both entries opened panels on the same page. Data showed the empty state in one and **Del** and **Del all** beside existing warnings in the other. No live warnings were deleted. The user explicitly requested that the development file stay populated. The universal loader and separate archives were left intact.
+
+On 2026-12-23, version `0.5.8` passed syntax and synthetic tests with `node 'SVKO Trading Statistics.test.cjs' 'SVKO Dev.user.js'`. Edge ran the development loader with 22 synthetic warnings in memory. Removing the last item on page two returned to page one. Del all cleared both accounts while preserving the failed check and both versions of the source change. Node tests covered review, stale views, reopening, account isolation and JSON merges. No live warnings were deleted. These tests preceded the production installation recorded above.
 
 Version `0.5.7` adds the official Trade Nation 32 px favicon through the userscript @icon metadata. The URL was read from the official website and returned HTTP 200 with image/png content. Only the icon metadata and version identifiers changed. Syntax passed. The complete installed source was saved through vscode.dev in Edge on 2026-10-23 and verified after reloading, SHA-256 (LF) `110750c1d8ff0f8ef3b5d571d52012d932bc5891b08fc8c781efa5977a8a657f`. The saved icon directive was visually verified in the editor; the Tampermonkey dashboard icon was not inspected. SVKO Dev.user.js was then emptied. The universal loader, settings and archive were unchanged.
 

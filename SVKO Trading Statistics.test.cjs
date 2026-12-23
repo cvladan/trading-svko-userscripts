@@ -615,9 +615,9 @@ async function checkWarnings() {
   const reviewed = await read(api);
   assert.equal(reviewed.audit[0].reviewed, true);
   assert.equal(reviewed.audit.length, reopened.audit.length);
-  await api.updateWarnings([change], true);
+  await api.updateWarnings(reviewed.audit.filter(a => a.accountKey === key), true);
   const after = await read(api);
-  assert.deepEqual(visible(after), [...reviewed.audit.filter(a => a.kind === 'reconciliation')]);
+  assert.deepEqual(visible(after), [other]);
   assert.deepEqual(after.audit.find(a => a.kind === 'change'), { ...change, warningDeleted: true });
   for (const field of ['accounts', 'records', 'conflicts', 'settings']) assert.deepEqual(after[field], before[field]);
   assert.equal(after.accounts.find(a => a.key === key).verification.status, 'failed');
@@ -628,7 +628,16 @@ async function checkWarnings() {
   assert.deepEqual((await read(copy)).audit, after.audit);
   await api.importArchive(input);
   assert.deepEqual((await read(api)).audit, after.audit);
-  console.log('PASS: single warning deletion, stale views, review, account isolation, preserved revisions and conflicts, failed check, reopening and JSON merges.');
+  await api.updateWarnings(visible(after), true);
+  assert.equal(visible(await read(api)).length, 0);
+  const all = offlineArchive('MacIntel');
+  await all.importArchive(input);
+  await all.updateWarnings(input.audit, true);
+  const result = await read(all);
+  assert.equal(visible(result).length, 0);
+  assert.equal(result.audit.length, 1);
+  assert.ok(!JSON.stringify(result).includes('Synthetic failure'));
+  console.log('PASS: single and bulk warning deletion, stale views, review, account isolation, preserved revisions and conflicts, failed check, reopening and JSON merges.');
 }
 
 (async () => {
