@@ -742,11 +742,18 @@
     const style = element('style', `
       :host{all:initial} *{box-sizing:border-box} dialog{color-scheme:light;scrollbar-gutter:stable;border:1px solid #dce1e7;border-radius:12px;padding:0;width:1380px;max-width:96vw;height:92vh;max-height:96vh;background:#fff;color:#202b39;font:14px/1.5 system-ui,sans-serif;box-shadow:0 18px 80px #0004} dialog::backdrop{background:#17202d88} button,input,select{font:inherit;color:inherit} button,select,input{border:1px solid #cfd6df;border-radius:6px;padding:7px 11px;background:#fff} button{cursor:pointer} button:hover{background:#edf3fa} button:disabled{opacity:.5;cursor:default} :focus-visible{outline:3px solid #88b7ed;outline-offset:2px} button.primary{background:#246399;color:white;border-color:#246399} h1{font-size:22px;line-height:1.2;margin:0} h2{font-size:16px;margin:0 0 15px} h3{font-size:14px;margin:0 0 10px} p{margin:8px 0} .muted{color:#6b7684;font-size:12px}.positive{color:#226397}.negative{color:#c93535}.top{position:sticky;top:0;z-index:10;background:#fff;border-bottom:1px solid #e2e6ec;padding:20px 28px 0}.heading,.actions,.filters,.navigation,.calendar-heading{display:flex;gap:10px;align-items:center;flex-wrap:wrap}.heading{justify-content:space-between}.subtitle{margin:0;font-size:12px;text-align:right}.data-reminder{background:#fff6dc;color:#795400;border-color:#ead7a1;font-size:12px}.close{font-size:24px;border:0;padding:0 8px}.navigation{gap:22px;margin-top:12px}.navigation button{border:0;border-radius:0;padding:11px 0;background:none;border-bottom:3px solid transparent;color:#6b7684}.navigation button.active{color:#246399;border-bottom-color:#246399;font-weight:600}.filters{padding:16px 28px;background:#f7f9fb;border-bottom:1px solid #e2e6ec;gap:12px}.filters label{display:flex;gap:5px;align-items:center;font-size:12px;color:#586476}.filters select{max-width:250px}.body{padding:24px 28px}.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:22px}.card{border:1px solid #e0e5eb;border-radius:8px;padding:18px}.card-label{font-size:12px;color:#6b7684}.card-value{font-size:28px;font-weight:600;margin-top:4px;letter-spacing:-.5px}.card small{display:block;color:#6b7684;margin-top:5px}.cost-summary{display:grid;grid-template-columns:220px minmax(0,1fr);gap:18px 28px;border:1px solid #e0e5eb;border-radius:8px;padding:20px;margin-bottom:12px;align-items:center}.cost-summary .card{border:0;padding:0}.cost-summary h2{font-size:14px;margin-bottom:12px}.cost-breakdown{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px;margin:0}.cost-breakdown dt{font-size:12px;color:#6b7684}.cost-breakdown dd{font-size:16px;font-weight:500;margin:3px 0 0}.cost-total{grid-column:1/-1;border-top:1px solid #e2e6ec;padding-top:12px;display:flex;justify-content:space-between;gap:12px;font-size:13px}.body[data-view="Costs"]>h2{margin-top:20px}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:22px 0}.metrics .card-value{font-size:22px}.chart{position:relative;margin:22px 0 28px;padding-top:18px;border-top:1px solid #e2e6ec;min-width:0}.plot{width:100%;min-height:270px}.u-cursor-x{border-right:1px solid #d5d9df!important}.tooltip{position:absolute;transition:left 250ms ease-out,top 250ms ease-out;z-index:5;pointer-events:none;background:#fff;border:1px solid #dce1e7;border-radius:6px;box-shadow:0 3px 12px #0002;padding:10px 13px;min-width:165px;white-space:pre-line;color:#202b39;font:12px/1.7 system-ui}.status{padding:9px 28px;margin:0;color:#546478;background:#eef4fa;font-size:12px;min-height:35px}.warning{padding:10px 14px;background:#fff6dc;color:#795400;border:1px solid #ead7a1;border-radius:6px;margin-bottom:16px}.table-wrap{overflow:auto;max-height:58vh;border:1px solid #e2e6ec;border-radius:7px}table{border-collapse:collapse;width:100%;font-size:12px;white-space:nowrap}th{position:sticky;top:0;background:#f4f6f9;text-align:left;z-index:1;color:#647184;font-weight:500}th,td{padding:9px 12px;border-bottom:1px solid #edf0f4}.body[data-view="Transfers"] th,.body[data-view="Transfers"] td,.body[data-view="Transactions"] th,.body[data-view="Transactions"] td,.body[data-view="Costs"] th,.body[data-view="Costs"] td{padding:5px 12px}.body[data-view="Transactions"] td button,.body[data-view="Costs"] td button{padding:0 6px}th button.sort{border:0;border-radius:0;padding:0;background:none;font:inherit;color:inherit}td.number,th.number{text-align:right}tbody tr:hover{background:#f6f9fd}tr.internal-transfer{background:#f4f6f8;color:#697482}tr.internal-transfer:hover{background:#edf0f3}.transfer-type{font-size:12px;padding:3px 6px}.transfer-note{margin-bottom:14px}td button{font-size:12px;padding:2px 6px}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f6f9;padding:14px;border-radius:6px;font:12px/1.5 ui-monospace,monospace}.pager{display:flex;align-items:center;gap:12px;margin-top:10px}.calendar-heading{justify-content:space-between;flex-wrap:nowrap;margin-bottom:12px}.calendar-heading:focus{outline:none}.calendar-title{flex:1;text-align:center}.calendar-title h2{margin:0}.calendar-notice{margin:2px 0 0;font-size:11px;line-height:14px;color:#795400}.calendar-notice.neutral{color:#6b7684}.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}.weekday{text-align:center;color:#7a8491;font-size:12px;padding:7px}.day{border:0;border-radius:16px;height:119px;min-height:119px;padding:8px;text-align:right;background:#f4f6f8;display:flex;flex-direction:column;gap:3px}.day b,.day small,.day .day-amount{align-self:center}.day span.day-amount{font-weight:400}.day .day-amount{font-size:16px;line-height:21px}.day .day-amount.best-day{color:#ffeb00}.day .day-breakdown{position:relative;margin-top:0;padding-top:16px;font-size:10px;line-height:1.4;text-align:center;white-space:normal;overflow-wrap:anywhere}.day .day-breakdown::before{content:"";position:absolute;top:6.5px;left:50%;width:32px;transform:translateX(-50%);border-top:1px solid currentColor;opacity:.2}.day.gain-1{background:#16a654;color:#fff}.day.gain-2{background:#009943;color:#fff}.day.loss-1{background:#b45b56;color:#fff}.day.loss-2{background:#c83f37;color:#fff}.day.incomplete{outline:2px solid #d59b26;outline-offset:-2px}.day.outside{opacity:.4}.calendar-total.gain{color:#168244}.calendar-total.loss{color:#c93535}.calendar-total{background:#f4f7fa;text-align:center;padding:8px;margin-bottom:10px;border-radius:5px}.empty{padding:45px 12px;text-align:center;color:#6b7684}.settings{max-width:700px}.settings label{display:block;margin:16px 0}.settings input{margin-left:12px;min-width:220px}.details{margin-top:20px}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:16px}[hidden]{display:none!important}@media(prefers-reduced-motion:reduce){.tooltip{transition:none}}@media(max-width:760px){.cost-summary{grid-template-columns:1fr;padding:16px;gap:16px}.cost-breakdown{grid-template-columns:repeat(2,minmax(0,1fr))}.top{padding:16px 16px 0}.body,.filters{padding:16px}.cards{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}.day{padding:5px;font-size:11px}.navigation{gap:14px}.card-value{font-size:23px}.filters label{flex-wrap:wrap}.filters select{max-width:180px}}
     `);
+    style.textContent += `
+      .source-popover{position:fixed;inset:auto;margin:0;width:650px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;border:1px solid #cfd6df;border-radius:9px;background:#fff;color:#202b39;box-shadow:0 8px 32px #0004;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
+      .source-popover:popover-open{display:flex;flex-direction:column}
+      .source-header{flex-shrink:0;position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border-bottom:1px solid #e2e6ec;cursor:move;touch-action:none;user-select:none}
+      .source-header h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.source-header button{flex-shrink:0}.source-content{min-height:0;overflow:auto;padding:0 14px 24px;user-select:text}.source-content pre{margin:12px 0 0}.source-message{font-size:12px}
+    `;
     shadow.append(style, dialog); document.documentElement.append(host);
     const previousFocus = document.activeElement;
     let archive, data, summary, zone, page = initialPage === 'Data' ? 'Data' : 'Overview', plots = [], renderId = 0, moveMonth = null;
     const filter = { account: '', market: '', from: '', to: '' };
     const fundingSort = { column: 0, direction: 1 };
+    let sourcePopover = null;
     function money(cents, currency = 'USD') { return formatMoney(cents, currency, archive.settings.usdSymbol); }
     const top = element('header', undefined, 'top'), heading = element('div', undefined, 'heading');
     const title = element('h1', 'Trading statistics');
@@ -774,7 +781,7 @@
     const body = element('main', undefined, 'body');
     dialog.append(top, filters, status, body);
     function destroyPlots() { for (const plot of plots) plot.destroy(); plots = []; }
-    const resize = () => { for (const plot of plots) plot.setSize({ width: Math.max(220, plot.root.parentElement.clientWidth), height: 280 }); };
+    const resize = () => { if (sourcePopover?.matches(':popover-open')) positionSource(); for (const plot of plots) plot.setSize({ width: Math.max(220, plot.root.parentElement.clientWidth), height: 280 }); };
     window.addEventListener('resize', resize);
     dialog.onclose = () => {
       renderId++; destroyPlots(); window.removeEventListener('resize', resize); host.remove(); panel = null;
@@ -786,6 +793,10 @@
       shadow.querySelector('[data-import-stop]')?.toggleAttribute('disabled', !activeJob);
     }, reload: () => refresh(), showData: () => { page = 'Data'; render(); } };
     dialog.onkeydown = event => {
+      if (sourcePopover?.matches(':popover-open')) {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); sourcePopover.hidePopover(); }
+        return;
+      }
       if (page !== 'Calendar' || !moveMonth || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest('input,select,textarea,[contenteditable]')) return;
       if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); event.stopPropagation(); moveMonth(event.key === 'ArrowLeft' ? -1 : 1, true); }
     };
@@ -862,12 +873,50 @@
       if (!rows.length) parent.append(element('p', 'No records for this selection.', 'empty'));
       return node;
     }
-    function sourceDetails(parent, row) {
-      parent.querySelector('.raw-detail')?.remove();
-      const block = element('section', undefined, 'raw-detail details');
-      block.append(element('h3', 'Original transaction ' + row.raw.RefID), element('pre', JSON.stringify(row.raw, null, 2)));
-      if (row.convertedGroup) block.append(element('p', 'Broker conversion group: ' + money(row.convertedGroup.cents) + ' across ' + row.convertedGroup.rows.length + ' original postings. Individual USD amounts are not estimated.', 'muted'));
-      parent.append(block);
+    function positionSource(left, top) {
+      const rect = sourcePopover.getBoundingClientRect();
+      sourcePopover.style.left = Math.max(12, Math.min(left ?? rect.left, window.innerWidth - rect.width - 12)) + 'px';
+      sourcePopover.style.top = Math.max(12, Math.min(top ?? rect.top, window.innerHeight - rect.height - 12)) + 'px';
+    }
+    function sourceDetails(row) {
+      const group = row.convertedGroup;
+      const note = group ? 'Broker conversion group: ' + money(group.cents) + ' across ' + group.rows.length + ' original postings.' + (group.adjacent ? ' Matched across adjacent seconds.' : '') + ' Individual USD amounts are not estimated.' : '';
+      showJSON('Original transaction ' + row.raw.RefID, row.raw, note);
+    }
+    function showJSON(title, value, note = '') {
+      if (!sourcePopover) {
+        sourcePopover = element('section', undefined, 'source-popover');
+        sourcePopover.popover = 'auto'; sourcePopover.setAttribute('role', 'dialog'); sourcePopover.setAttribute('aria-label', 'Original transaction');
+        const header = element('div', undefined, 'source-header'), title = element('h3');
+        const message = element('span', '', 'source-message'); message.setAttribute('role', 'status');
+        const content = element('div', undefined, 'source-content');
+        const copy = button('Copy JSON', async () => {
+          const text = content.querySelector('pre').textContent;
+          try { await navigator.clipboard.writeText(text); message.textContent = 'Copied'; }
+          catch { message.textContent = 'Select the JSON and copy it manually.'; }
+        });
+        const close = button('×', () => sourcePopover.hidePopover(), 'close'); close.setAttribute('aria-label', 'Close original transaction');
+        header.append(title, message, copy, close); sourcePopover.append(header, content); dialog.append(sourcePopover);
+        let drag = null;
+        header.onpointerdown = event => {
+          if (event.button !== 0 || event.target.closest('button')) return;
+          const rect = sourcePopover.getBoundingClientRect();
+          drag = { x: event.clientX - rect.left, y: event.clientY - rect.top };
+          header.setPointerCapture(event.pointerId); event.preventDefault();
+        };
+        header.onpointermove = event => { if (drag) positionSource(event.clientX - drag.x, event.clientY - drag.y); };
+        header.onpointerup = event => { drag = null; if (header.hasPointerCapture(event.pointerId)) header.releasePointerCapture(event.pointerId); };
+        header.onlostpointercapture = () => { drag = null; };
+      }
+      sourcePopover.querySelector('h3').textContent = title;
+      sourcePopover.setAttribute('aria-label', title);
+      sourcePopover.querySelector('.source-message').textContent = '';
+      const content = sourcePopover.querySelector('.source-content');
+      content.replaceChildren(element('pre', JSON.stringify(value, null, 2)));
+      if (note) content.append(element('p', note, 'muted'));
+      sourcePopover.showPopover();
+      if (!sourcePopover.style.left) positionSource((window.innerWidth - sourcePopover.offsetWidth) / 2, (window.innerHeight - sourcePopover.offsetHeight) / 2);
+      else positionSource();
     }
     function transactions(parent, rows) {
       let index = 0;
@@ -876,9 +925,10 @@
       const prev = button('Previous', () => { index--; draw(); }), next = button('Next', () => { index++; draw(); });
       pager.append(prev, label, next); parent.append(area, pager);
       function draw() {
+        sourcePopover?.hidePopover();
         area.replaceChildren();
         table(area, ['Date / time', 'Instrument / description', 'Category', 'Quantity', 'Original P/L', 'USD', 'Reference'], sorted.slice(index * 100, index * 100 + 100).map(row => {
-          const ref = button(String(row.raw.RefID), () => sourceDetails(parent, row)); ref.title = 'Show all original fields';
+          const ref = button(String(row.raw.RefID), () => sourceDetails(row)); ref.title = 'Show all original fields';
           return [row.ms === undefined ? row.raw.TransactionDate : new Intl.DateTimeFormat('en-GB', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' }).format(row.ms), row.raw.Description, row.category + (row.issue ? ' · ' + row.issue : ''), row.raw.Amount,
             money(row.cents, /^[A-Z]{3}$/.test(row.currency) ? row.currency : 'USD'), row.usd === null ? row.convertedGroup ? 'Group ' + money(row.convertedGroup.cents) : 'N/A' : money(row.usd), ref];
         }));
@@ -900,10 +950,10 @@
       const review = result.rows.filter(row => !row.valid || row.stale);
       if (review.length) parent.append(element('p', `${review.length} cash movements need review. Invalid entries are excluded; changed records need their previous manual classification checked again.`, 'warning'));
       let index = 0;
-      const area = element('div'), detail = element('div'), pager = element('div', undefined, 'pager'), label = element('span', '', 'muted'), message = element('p');
+      const area = element('div'), pager = element('div', undefined, 'pager'), label = element('span', '', 'muted'), message = element('p');
       message.setAttribute('role', 'status');
       const previous = button('Previous', () => { index--; draw(); }), next = button('Next', () => { index++; draw(); });
-      pager.append(previous, label, next); parent.append(area, pager, message, detail);
+      pager.append(previous, label, next); parent.append(area, pager, message);
       const accountName = row => archive.accounts.find(a => a.key === row.accountKey)?.name || row.accountKey;
       function draw() {
         area.replaceChildren();
@@ -925,7 +975,7 @@
           const classification = element('div'); classification.append(choice);
           if (row.pair) classification.append(element('div', accountName(row.pair) + ' · Ref ' + row.pair.raw.RefID, 'muted'));
           if (row.stale || !row.valid) classification.append(element('div', row.stale ? 'Source changed · review classification' : 'Invalid cash movement · excluded', 'negative'));
-          const ref = button(String(row.raw.RefID), () => sourceDetails(detail, row)); ref.title = 'Show all original fields';
+          const ref = button(String(row.raw.RefID), () => sourceDetails(row)); ref.title = 'Show all original fields';
           return [row.ms === undefined ? row.raw.TransactionDate : new Intl.DateTimeFormat('en-GB', { timeZone: zone, dateStyle: 'short', timeStyle: 'medium' }).format(row.ms),
             accountName(row), row.raw.Description, money(row.cents, row.currency), classification, ref];
         }));
@@ -1157,7 +1207,7 @@
       table(section, ['Account', 'Coverage starts', 'Last complete pull', 'Status'], archive.accounts.map(a => [a.name, a.coverageFrom?.slice(0,10) || 'Unknown', a.completedAt ? new Date(a.completedAt).toLocaleString('en-GB') : 'Never', a.incomplete ? 'Incomplete pull' : a.fullHistory ? 'All available history collected' : 'Limited history']));
       if (archive.conflicts.length) {
         section.append(element('p', archive.conflicts.length + ' preserved conflicts. These are included in JSON exports and excluded from the calculated result.', 'warning'));
-        section.append(button('Show preserved conflicts', () => { section.append(element('pre', JSON.stringify(archive.conflicts, null, 2))); }));
+        section.append(button('Show preserved conflicts', () => showJSON('Preserved conflicts', archive.conflicts)));
       }
       parent.append(section);
     }
@@ -1221,6 +1271,7 @@
 
     function render() {
       const id = ++renderId;
+      sourcePopover?.hidePopover();
       destroyPlots(); body.replaceChildren(); body.dataset.view = page; moveMonth = null;
       setDates();
       for (const control of [periodSelect, from, to]) control.parentElement.hidden = page === 'Calendar';
