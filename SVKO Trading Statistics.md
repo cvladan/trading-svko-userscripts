@@ -1,10 +1,10 @@
 # SVKO Trading Statistics
 
-Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.3`.
+Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.4`.
 
 ## Open statistics
 
-The panel uses 96% of the viewport height. On wide screens, navigation sits on the left and the uppercase title sits on the right, immediately before the close button. It uses normal weight, 1.5 px letter spacing and an 18 px font size and line height. The archive-storage description is available on hover over the title. Navigation and filter rows have extra vertical padding, and wrap when needed. Other font sizes remain unchanged.
+The panel uses 96% of the viewport height. On wide screens, navigation sits on the left and the uppercase title sits on the right, immediately before the close button. It uses normal weight, 2 px letter spacing and a 14 px font size and line height. The archive-storage description is available on hover over the title. The Close control uses a 16 px SVG icon centred in a 28 px button, with the title and button aligned by their vertical centres. Navigation and filter rows have extra vertical padding, and wrap when needed. Other font sizes remain unchanged.
 
 Choose **Open trading statistics** in Tampermonkey on an ordinary website. Alternatively, bookmark an HTTPS page with `#svko-trading-statistics` appended to its address and load that bookmark. The panel opens over that page. No particular dashboard site, server or additional extension is required.
 
@@ -135,11 +135,13 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Preserve every raw field, separate accounts and retain conflicts. Never hide unknown categories, fabricate exchange rates or distribute rounded group conversions as exact individual amounts.
 - Run the complete broker export comparison after every broker pull and after a matching-account JSON restore. Never inherit a fresh verification claim from a backup, treat a failed check as matched, delete missing references or compare only totals. Preserve both raw versions of detected changes and retain reviewed warnings.
 - Keep integer-cent arithmetic and original quantity fields distinct. Do not expose private source data through HTML interpolation. Keep the panel in a closed shadow root and render imported strings as text.
-- Keep font sizes unchanged throughout the panel, especially the smallest calendar breakdown text, unless the user explicitly requests a change. Preserve the original calendar cell aspect ratio by reducing width and height together. Reduce spacing, keep the grid centred, and retain scrolling when fixed-size text cannot fit safely.
+- Keep font sizes unchanged throughout the panel, especially the smallest calendar breakdown text, unless the user explicitly requests a change. The user requested a 14 px title, 400 weight and 2 px letter spacing in version 0.5.4. Preserve the original calendar cell aspect ratio by reducing width and height together. Reduce spacing, keep the grid centred, and retain scrolling when fixed-size text cannot fit safely.
 - Maintain the single runnable Node check below using synthetic data. Do not add live account data, credentials or financial exports to this repository.
 - Use the existing browser profile for live checks. Browser URL policy blocks on extension pages must not be bypassed. If publication is blocked, retain the working development source and report the remaining manual production installation step.
 
 ## Validation and publication status
+
+Version `0.5.4` sets the uppercase title to 14 px, weight 400 and 2 px letter spacing. The main Close button uses a 16 px SVG icon centred in a 28 px button; its accessible name and existing close action are retained. The heading actions do not wrap internally. Other text sizes and the transaction popover close button are unchanged. Syntax and the complete synthetic checks passed. The full source was saved through vscode.dev in Edge on 2026-10-23 and verified after reloading, SHA-256 (LF) `36db6550555707352ced708c69a2b877751aa107a34f0f07290c7297abd3112d`. The installed title, button and icon had identical vertical centre coordinates. Clicking Close removed the panel, and reloading reopened it successfully. The development file was emptied after saved-source verification. Archive storage and the universal loader were unchanged; no website publication or Git push was performed.
 
 Version `0.5.3` places navigation and the right-aligned title in one header row on wide screens. The title appears immediately before Close, in uppercase, normal weight, with 1.5 px letter spacing and an 18 px font size and line height, as requested. The archive-storage description is retained as a title tooltip. Navigation and filters have more vertical padding. The dialog height increases from 92vh to 96vh. Calendar proportions and other font sizes are unchanged. Syntax and the complete synthetic checks passed. The source was saved through vscode.dev in the existing Edge profile on 2026-10-23; complete readback after reloading matched SHA-256 (LF) `e841f13b4ffb857b775bb08dce445050c77a11e08bfa04e6f05c30b3e570bb75`. The installed title style and position were verified, including its 18 px size, 400 weight and 1.5 px spacing. The taller calendar fitted the normal viewport and retained scrolling in a shorter window. The development file was emptied after verification. Archive storage and the universal loader were unchanged; no website publication or Git push was performed.
 
