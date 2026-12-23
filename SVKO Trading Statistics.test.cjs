@@ -529,10 +529,54 @@ async function checkImports(platform, encoding) {
   console.log('PASS: Spread endpoint and payload, USD identity guards, separate CFD and Spread archives with equal account IDs and references, incremental deduplication and combined backup validation.');
   console.log('PASS: automatic whole-export checks, historical differences, failed-check status, persistent changes and notifications.');
   console.log('PASS: real import flow, explicit first-pull period, no redundant record writes, partial failures, coverage gaps, resumable JSON import and round-trip backup.');
+  return combinedBackup;
+}
+
+function offlineArchive(toPlatform, store = {}) {
+  const targetModule = { exports: {} };
+  vm.runInNewContext(fs.readFileSync(path.join(__dirname, filename), 'utf8'), {
+    module: targetModule, Intl, Date, console, crypto: require('node:crypto').webcrypto,
+    location: { origin: 'https://example.com', pathname: '/' },
+    navigator: { platform: toPlatform, locks: { request: async (_, __, callback) => callback({}) } },
+    GM: {
+      async getValue(k, fallback) { return store[k] ?? fallback; },
+      async setValue(k, v) { store[k] = structuredClone(v); },
+      async listValues() { return Object.keys(store); },
+      async getValues(keys) { return Object.fromEntries(keys.filter(k => k in store).map(k => [k, structuredClone(store[k])])); },
+      async setValues(values) { Object.assign(store, structuredClone(values)); },
+      async notification() {},
+    },
+    fetch: () => { throw Error('An offline JSON transfer must not request broker data.'); },
+  });
+  return targetModule.exports;
+}
+
+async function checkArchiveTransfer(archive, fromPlatform, toPlatform) {
+  const target = offlineArchive(toPlatform);
+  // Use the same Blob serialisation and file text decoding as the production UI.
+  const file = new Blob([JSON.stringify(archive, null, 2)], { type: 'application/json' });
+  const result = await target.importArchive(JSON.parse(await file.text()));
+  assert.equal(result.changed, archive.records.length);
+  assert.equal(result.verification, null);
+  const restored = JSON.parse(JSON.stringify(await target.readArchive()));
+  const sorted = values => [...values].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  for (const field of ['records', 'conflicts', 'audit']) assert.deepEqual(sorted(restored[field]), sorted(archive[field]), field);
+  assert.deepEqual(restored.settings, JSON.parse(JSON.stringify(archive.settings)));
+  assert.ok(restored.accounts.every(a => a.verification.status === 'pending'));
+  const coverage = accounts => sorted(accounts.map(({ verification, ...account }) => account));
+  assert.deepEqual(coverage(restored.accounts), coverage(JSON.parse(JSON.stringify(archive.accounts))));
+  const repeated = await target.importArchive(JSON.parse(await file.text()));
+  assert.equal(repeated.changed, 0);
+  assert.equal((await target.readArchive()).records.length, archive.records.length);
+  console.log(`PASS: JSON ${fromPlatform} -> ${toPlatform}: two accounts, raw records, settings, coverage, conflicts and audit preserved; repeat import adds no duplicates.`);
+  return restored;
 }
 
 (async () => {
   for (const [platform, encoding] of [['Win32', 'utf16le'], ['MacIntel', 'utf16le'], ['Win32', 'utf16be'], ['MacIntel', 'utf8']]) {
-    await checkImports(platform, encoding);
+    const archive = await checkImports(platform, encoding);
+    const otherPlatform = platform === 'Win32' ? 'MacIntel' : 'Win32';
+    const transferred = await checkArchiveTransfer(archive, platform, otherPlatform);
+    await checkArchiveTransfer(transferred, otherPlatform, platform);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
