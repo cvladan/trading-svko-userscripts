@@ -1,12 +1,12 @@
 # SVKO Trading Statistics
 
-Script: [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js), version `0.5.8`. The user kept the same source in [SVKO Dev.user.js](SVKO%20Dev.user.js) for continued development. Each entry has its own archive. When both are active, closing the top panel reveals the other one.
+Production [SVKO Trading Statistics.user.js](SVKO%20Trading%20Statistics.user.js) remains at `0.5.8`. Development [SVKO Dev.user.js](SVKO%20Dev.user.js) contains `0.6.0` for review. Each entry has its own archive. With both active, the original bookmark opens two overlays. Closing the top one reveals the other.
 
 The userscript entry uses the official Trade Nation 32 px favicon: `https://tradenation.com/favicon-32x32.png`.
 
 ## Open statistics
 
-The panel uses 96% of the viewport height. On wide screens, navigation sits on the left and the uppercase title sits on the right, immediately before the close button. It uses normal weight, 2 px letter spacing and a 14 px font size and line height. The archive-storage description is available on hover over the title. The Close control uses a 16 px SVG icon centred in a 28 px button, with the title and button aligned by their vertical centres. Navigation and filter rows have extra vertical padding, and wrap when needed. Other font sizes remain unchanged.
+The overlay uses 96% of the viewport height. On wide screens, navigation sits on the left and the uppercase title sits on the right, beside the window controls. It uses normal weight, 2 px letter spacing and a 14 px font size and line height. The archive-storage description is available on hover over the title. The Close control uses a 16 px SVG icon centred in a 28 px button, with the title and button aligned by their vertical centres. Navigation and filter rows have extra vertical padding, and wrap when needed. Other font sizes remain unchanged.
 
 Choose **Open trading statistics** in Tampermonkey on an ordinary website. Alternatively, bookmark an HTTPS page with `#svko-trading-statistics` appended to its address and load that bookmark. The panel opens over that page. No particular dashboard site, server or additional extension is required.
 
@@ -15,6 +15,16 @@ Ordinary-page startup registers only the menu command and checks for the explici
 The archive belongs to this userscript's Tampermonkey storage and is shared across its matching websites in the same browser profile. It does not use IndexedDB or site localStorage. A Trade Nation tab is needed to collect new transactions, but not to view saved statistics.
 
 Charts and JSON imports require an HTTPS page for the browser's cryptographic and locking APIs. HTTP pages still offer the menu and stored tables. A page's content security policy may prevent chart execution; the panel reports the error. Opening the same archive on another HTTPS page is supported.
+
+### Full tab mode in development version 0.6.0
+
+[Open Trading Statistics in a full tab](https://trading.cvladan.com/#svko-trading-statistics-full). Bookmark this address or load another trusted HTTPS page with `#svko-trading-statistics-full`. The script checks the exact fragment at page load. Reload if the page was already open and only its fragment changed. The original `#svko-trading-statistics` bookmark and menu command still open the overlay.
+
+Use the four corners beside Close to fill the current tab. The same panel covers the page edge to edge. Its charts resize and the Transactions table uses more of the available height. **Restore overlay** shrinks the panel on the current page. Both actions preserve the active view, filters, open drilldown and unsaved settings. Close or Escape dismisses the panel and reveals the host page. Resizing leaves the address unchanged, so reloading follows the original bookmark.
+
+In **Settings → Full tab**, enter a trusted **Full tab URL** such as `https://example.com/` without credentials, query parameters or a fragment. Choose **Save preferences** to update the direct link. The default is `https://trading.cvladan.com/`. Enable **Open in a new tab when expanding** to open that address in a new tab and leave the original overlay in place. By default the icon expands in place. Both preferences are included in JSON backups.
+
+The new tab uses the same userscript archive, saved account, period and calendar month. The script passes the current view and instrument through one local Tampermonkey value, `svko-stats:launch`, excluded from JSON backups. Only the latest request is available, for up to one minute at the exact destination. A matching launch consumes it. A fresh direct link opens Overview. Unsaved edits, pagination and drilldowns stay in the original tab. No account, instrument or transaction data is added to the address or sent to the host site. The host page loads normally underneath the opaque panel.
 
 ## Collect history
 
@@ -129,7 +139,7 @@ Removing the userscript or browser profile may remove its archive. Development a
 
 The only chart dependency is [uPlot](https://github.com/leeoniya/uPlot), MIT licensed, pinned to `1.6.32`. Its JavaScript and CSS are cached as named Tampermonkey resources. JavaScript is SHA-256 checked against the pinned release and executed only when charts open. No framework or runtime package installation is used.
 
-Production grants cover GM storage reads/writes, reading the named chart resource, registering the menu, opening the broker tab and showing change/check notifications. Broker collection uses same-origin authenticated `fetch`; credentials are not copied into the archive. JSON export uses the browser's native file download and import reads the selected file locally. Archive data is not sent to a dashboard server.
+Production grants cover GM storage reads/writes, reading the named chart resource, registering the menu, opening broker tabs and showing change/check notifications. Broker collection uses same-origin authenticated `fetch`; credentials are not copied into the archive. JSON export uses the browser's native file download and import reads the selected file locally. Archive data is not sent to a dashboard server.
 
 ## Spread account support
 
@@ -148,6 +158,8 @@ The USD Spread platform uses the same monetary fields, action names and London t
 - Use the existing browser profile for live checks. Browser URL policy blocks on extension pages must not be bypassed. If publication is blocked, retain the working development source and report the remaining manual production installation step.
 
 ## Validation and publication status
+
+On 2026-12-23 the 0.6.0 development candidate passed syntax and synthetic checks, including invalid destinations, preference backups, local view transfer, expiry, fixed URLs and frame guards. Production 0.5.8 passed its existing checks. Edge showed one full tab panel at 1710 × 921 and 390 × 810. The chart width followed the panel, Calendar retained the selected month in both modes and in a new tab, and Close revealed the host page. The old bookmark still opened two overlays with both entries enabled. The temporary viewport was reset and the new tab preference returned to off. Production installation awaits user confirmation. Run `node 'SVKO Trading Statistics.test.cjs' 'SVKO Dev.user.js'` for the candidate.
 
 On 2026-12-23, the complete version `0.5.8` was copied into the production repository file and saved to the existing Tampermonkey entry through vscode.dev in Edge. After the editor reloaded, the entire installed source matched both local files, SHA-256 (LF) `6ab700a2cf3e37263aa3144fedf52aaae1b36af560cb73892a3e9a5b3a3a30da`. Syntax and synthetic tests passed. Both entries opened panels on the same page. Data showed the empty state in one and **Del** and **Del all** beside existing warnings in the other. No live warnings were deleted. The user explicitly requested that the development file stay populated. The universal loader and separate archives were left intact.
 

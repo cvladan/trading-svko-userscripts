@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const filename = process.argv[2] || 'SVKO Trading Statistics.user.js';
 const moduleStub = { exports: {} };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, filename), 'utf8'), { module: moduleStub, Intl, Date, console });
+vm.runInNewContext(fs.readFileSync(path.join(__dirname, filename), 'utf8'), { module: moduleStub, URL, Intl, Date, console });
 const { minor, brokerClock, dayAt, classify, analyse, summarise, validateArchive, mergeBatch, historyPage, recordKey, parseBrokerExport, reconcile, rawDifferences } = moduleStub.exports;
 assert.equal(moduleStub.exports.calendarShade(0, 0, 0, 1), '');
 for (const [amount, expected] of [[1, ' gain-1'], [6000, ' gain-1'], [6001, ' gain-2'], [-1, ' loss-1'], [-4000, ' loss-1'], [-4001, ' loss-2']]) assert.equal(moduleStub.exports.calendarShade(amount, 6000, 4000, 1), expected);
@@ -296,7 +296,7 @@ assert.equal(historyPage({ d: { d: { records: [], currentPage: 0, totalPages: 0 
 // The normal-page boot must register only a menu, without touching storage, DOM or network.
 let registrations = 0;
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, filename), 'utf8'), {
-  location: { origin: 'https://example.com', pathname: '/' },
+  window: { top: null, self: null }, location: { protocol: 'https:', origin: 'https://example.com', pathname: '/' },
   GM: { registerMenuCommand(name, callback) { assert.equal(name, 'Open trading statistics'); assert.equal(typeof callback, 'function'); registrations++; } },
 });
 assert.equal(registrations, 1);
@@ -372,7 +372,7 @@ async function checkImports(platform, encoding) {
   let accountLabel = 'Account ID 100 CFD USD';
   const testLocation = { origin: 'https://platform-cfd.tradenation.com', pathname: '/Advanced.aspx' };
   vm.runInNewContext(source, {
-    module: testModule, GM: gm, Intl, Date, console, TextDecoder, Uint8Array, crypto: require('node:crypto').webcrypto, AbortSignal,
+    module: testModule, GM: gm, URL, Intl, Date, console, TextDecoder, Uint8Array, crypto: require('node:crypto').webcrypto, AbortSignal,
     location: testLocation,
     document: { getElementById: () => ({ textContent: accountLabel }) },
     navigator: { platform, locks: { request: async (_, __, callback) => callback({}) } },
@@ -553,7 +553,7 @@ async function checkImports(platform, encoding) {
 function offlineArchive(toPlatform, store = {}) {
   const targetModule = { exports: {} };
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, filename), 'utf8'), {
-    module: targetModule, Intl, Date, console, crypto: require('node:crypto').webcrypto,
+    module: targetModule, URL, Intl, Date, console, crypto: require('node:crypto').webcrypto,
     location: { origin: 'https://example.com', pathname: '/' },
     navigator: { platform: toPlatform, locks: { request: async (_, __, callback) => callback({}) } },
     GM: {
@@ -640,7 +640,51 @@ async function checkWarnings() {
   console.log('PASS: single and bulk warning deletion, stale views, review, account isolation, preserved revisions and conflicts, failed check, reopening and JSON merges.');
 }
 
+async function checkFullTab() {
+  const source = fs.readFileSync(path.join(__dirname, filename), 'utf8');
+  // Keep the same check runnable against production 0.5.8 while the new UI is in development.
+  if (source.includes('@version      0.5.8')) return;
+  const { preferences } = moduleStub.exports;
+  assert.equal(preferences().fullTabURL, 'https://trading.cvladan.com/');
+  assert.equal(preferences().openInNewTab, false);
+  for (const fullTabURL of ['', 'javascript:alert(1)', 'data:text/plain,test', '//example.com', 'http://example.com', 'https://user:pass@example.com', 'https://example.com/?id=1', 'https://example.com/#x', 'https://[bad', 42]) {
+    assert.throws(() => preferences({ fullTabURL }), /HTTPS page/);
+  }
+  assert.throws(() => preferences({ openInNewTab: 'false' }), /new tab/);
+  const settings = preferences({ fullTabURL: 'https://EXAMPLE.com/dashboard/', openInNewTab: true });
+  const copy = offlineArchive('MacIntel');
+  await copy.importArchive({ ...archive, settings });
+  const restored = await copy.readArchive();
+  assert.equal(restored.settings.fullTabURL, 'https://example.com/dashboard/');
+  assert.equal(restored.settings.openInNewTab, true);
+
+  const module = { exports: {} }, store = {}, location = { href: 'https://unrelated.example/' };
+  let opened;
+  vm.runInNewContext(source, { module, location, URL, GM: {
+    async setValue(k, v) { store[k] = structuredClone(v); },
+    async getValue(k) { return structuredClone(store[k]); },
+    async openInTab(href, options) { assert.equal(options.active, true); opened = href; },
+  } });
+  const { openFullTab, takeLaunchView } = module.exports;
+  await openFullTab(settings.fullTabURL, 'Calendar', 'Private instrument');
+  assert.equal(opened, 'https://example.com/dashboard/#svko-trading-statistics-full');
+  assert.equal(await takeLaunchView(), undefined);
+  location.href = opened;
+  const view = await takeLaunchView();
+  assert.equal(view.page, 'Calendar');
+  assert.equal(view.market, 'Private instrument');
+  assert.equal(await takeLaunchView(), undefined);
+  await openFullTab(settings.fullTabURL, 'Data', '');
+  store['svko-stats:launch'].until = 0;
+  assert.equal(await takeLaunchView(), undefined);
+  for (const [protocol, framed] of [['https:', true], ['file:', false]]) {
+    vm.runInNewContext(source, { window: { top: null, self: framed ? {} : null }, location: { protocol, hash: '#svko-trading-statistics-full' } });
+  }
+  console.log('PASS: full tab URL validation, settings backup, local one-use view transfer, fixed fragment, expiry and frame guards.');
+}
+
 (async () => {
+  await checkFullTab();
   await checkWarnings();
   for (const [platform, encoding] of [['Win32', 'utf16le'], ['MacIntel', 'utf16le'], ['Win32', 'utf16be'], ['MacIntel', 'utf8']]) {
     const archive = await checkImports(platform, encoding);
