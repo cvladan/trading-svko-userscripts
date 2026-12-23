@@ -1084,7 +1084,7 @@
         area.replaceChildren();
         const headers = ['Instrument', 'Funding paid', 'Funding received', 'Net funding', 'Postings'];
         const node = table(area, headers, [...byMarket].sort((a,b) => fundingSort.direction * compareFunding(a, b, fundingSort.column)).map(([market,r]) => [button(market, () => {
-          details.replaceChildren(element('h2', market)); transactions(details, summary.rows.filter(row => row.raw.Description === market && row.category.startsWith('Funding ')));
+          details.replaceChildren(element('h2', market)); transactions(details, summary.rows.filter(row => row.raw.Description === market));
           scrollToDetails(details);
         }), money(r.paid), money(r.received), money(r.paid + r.received), r.count]));
         [...node.tHead.rows[0].cells].forEach((cell, column) => {
