@@ -746,7 +746,7 @@
       .source-popover{position:fixed;inset:auto;margin:0;width:650px;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);padding:0;border:1px solid #cfd6df;border-radius:9px;background:#fff;color:#202b39;box-shadow:0 8px 32px #0004;font:14px/1.5 system-ui,sans-serif;overflow:hidden}
       .source-popover:popover-open{display:flex;flex-direction:column}
       .source-header{flex-shrink:0;position:sticky;top:0;display:flex;align-items:center;gap:10px;padding:10px 14px;background:#fff;border-bottom:1px solid #e2e6ec;cursor:move;touch-action:none;user-select:none}
-      .source-header h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.source-header button{flex-shrink:0}.source-content{min-height:0;overflow:auto;padding:0 14px 24px;user-select:text}.source-content pre{margin:12px 0 0}.source-message{font-size:12px}
+      .details h2:focus{outline:none}.source-header h3{flex:1;min-width:0;margin:0;overflow-wrap:anywhere}.source-header button{flex-shrink:0}.source-content{min-height:0;overflow:auto;padding:0 14px 24px;user-select:text}.source-content pre{margin:12px 0 0}.source-message{font-size:12px}
     `;
     shadow.append(style, dialog); document.documentElement.append(host);
     const previousFocus = document.activeElement;
@@ -918,6 +918,11 @@
       if (!sourcePopover.style.left) positionSource((window.innerWidth - sourcePopover.offsetWidth) / 2, (window.innerHeight - sourcePopover.offsetHeight) / 2);
       else positionSource();
     }
+    function scrollToDetails(detail) {
+      const heading = detail.querySelector('h2');
+      heading.tabIndex = -1; heading.focus({ preventScroll: true });
+      dialog.scrollTo({ top: dialog.scrollTop + detail.getBoundingClientRect().top - dialog.getBoundingClientRect().top - top.offsetHeight - 16, behavior: 'instant' });
+    }
     function transactions(parent, rows) {
       let index = 0;
       const area = element('div'), pager = element('div', undefined, 'pager'), label = element('span', '', 'muted');
@@ -1051,6 +1056,7 @@
           detail.replaceChildren(element('h2', 'Transactions on ' + selectedDay));
           if (value) detail.append(element('p', `P/L ${money(value.pl)} · Adjustments ${money(value.adjustments)} · Total ${money(amount)}`));
           transactions(detail, summary.rows.filter(r => r.day === selectedDay));
+          scrollToDetails(detail);
         }, 'day' + (day < first || day > last ? ' outside' : '') + calendarShade(amount, gainThreshold, lossThreshold, value?.trades || 0) + (value?.incomplete ? ' incomplete' : ''));
         cell.setAttribute('aria-label', day + (value ? ' ' + money(amount) + ', ' + value.trades + ' closed trades' : ', no stored activity'));
         cell.append(element('span', String(Number(day.slice(8)))));
@@ -1079,6 +1085,7 @@
         const headers = ['Instrument', 'Funding paid', 'Funding received', 'Net funding', 'Postings'];
         const node = table(area, headers, [...byMarket].sort((a,b) => fundingSort.direction * compareFunding(a, b, fundingSort.column)).map(([market,r]) => [button(market, () => {
           details.replaceChildren(element('h2', market)); transactions(details, summary.rows.filter(row => row.raw.Description === market && row.category.startsWith('Funding ')));
+          scrollToDetails(details);
         }), money(r.paid), money(r.received), money(r.paid + r.received), r.count]));
         [...node.tHead.rows[0].cells].forEach((cell, column) => {
           const selected = fundingSort.column === column;
