@@ -49,7 +49,13 @@ The permanent universal loader is documented in [SVKO Dev.md](SVKO%20Dev.md#perm
 4. Preserve storage. Development and production have separate identities and settings, and publication does not authorize migrating or resetting them.
 5. Update the target guide, `SVKO Dev.md`, and this runbook with what actually completed. Distinguish a source save, a full source comparison, enabled state, and live production validation. Report any remaining user step clearly.
 
-## Current internal installation: 2026-12-23
+## Current internal installation: 2026-12-26
+
+### SVKO Trading Statistics
+
+Version `0.7.16` was saved to the existing production entry through vscode.dev in Edge. The previous installed source matched the repository version `0.6.0`. After the workspace reloaded, the complete saved source matched both local copies, SHA-256 (LF) `9526823d4bb325cd6a815cd40e69b77ff9a0dd79b7dad3c2a93210ea9f6f05fe`. Both copies passed syntax validation and all 55 tests. Only then was `SVKO Dev.user.js` emptied to zero bytes. A fresh full tab opened one production panel with Streaks and Info. The universal loader was left enabled and unchanged. The archives and preferences remained separate.
+
+## Historical publication: 2026-12-23
 
 ### SVKO Trading Statistics
 

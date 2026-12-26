@@ -52,6 +52,28 @@ for (const [month, last] of [['2026-09', '2026-09-30'], ['2026-02', '2026-02-28'
   assert.equal(moduleStub.exports.monthRange(month).from, month + '-01');
   assert.equal(moduleStub.exports.monthRange(month).to, last);
 }
+if (moduleStub.exports.monthPresets) {
+  const { monthPresets, preferences } = moduleStub.exports;
+  const january = monthPresets('2027-01-01');
+  assert.deepEqual(Array.from(january, m => [m.label, m.from, m.to]), [
+    ['This month','2027-01-01','2027-01-01'], ['Past month','2026-12-01','2026-12-31'],
+    ['November 2026','2026-11-01','2026-11-30'], ['October 2026','2026-10-01','2026-10-31'], ['September 2026','2026-09-01','2026-09-30'],
+  ]);
+  assert.equal(monthPresets('2028-03-31')[1].to, '2028-02-29');
+  assert.equal(monthPresets('2026-03-31')[1].to, '2026-02-28');
+  assert.equal(monthPresets('2026-12-24')[0].to, '2026-12-24');
+  assert.equal(monthPresets(dayAt(Date.parse('2026-12-31T23:30Z'), 'Europe/Belgrade'))[1].from, '2026-12-01');
+  for (const { id, from, to } of january) {
+    const saved = preferences({ period: 'custom', monthPreset: id, customFrom: from, customTo: to, calendarMonth: '2026-02' });
+    assert.equal(preferences(JSON.parse(JSON.stringify(saved))).monthPreset, id);
+    assert.equal(saved.period, 'custom');
+    assert.equal(saved.calendarMonth, '2026-02');
+    assert.equal(preferences({ ...saved, period: '30' }).monthPreset, undefined);
+    assert.equal(preferences({ ...saved, monthPreset: undefined }).monthPreset, undefined);
+  }
+  assert.equal(preferences({ period: 'custom', monthPreset: '2026-03', customFrom: '2026-03-02', customTo: '2026-03-31' }).monthPreset, undefined);
+  console.log('PASS: five calendar month choices, year boundaries, leap days, reporting time zone and saved month selection.');
+}
 const coveredAccount = { coverageFrom: '2026-09-01T00:00:00Z', completedAt: '2026-09-12T01:00:00Z', incomplete: false };
 const covered = moduleStub.exports.periodIsCovered;
 assert.equal(covered([coveredAccount], '2026-09-01', '2026-09-12', 'UTC'), true);
@@ -352,6 +374,7 @@ console.log('PASS: complete export comparison by reference and field, offsetting
 async function checkImports(platform, encoding) {
   const source = fs.readFileSync(path.join(__dirname, filename), 'utf8');
   const store = {}, requests = [];
+  let margin = '5%', marginRequests = 0;
   let recordWrites = 0, failRecordWrite = Infinity, failPage = -1, exportRows = fixtures.slice(0,3), exportFailure = false, exportRequests = 0, malformedExport = false;
   const notifications = [];
   const prefix = 'svko-stats:', accountKey = prefix + 'account:' + key;
@@ -371,12 +394,21 @@ async function checkImports(platform, encoding) {
   const testModule = { exports: {} };
   let accountLabel = 'Account ID 100 CFD USD';
   const testLocation = { origin: 'https://platform-cfd.tradenation.com', pathname: '/Advanced.aspx' };
+  const proxy = {
+    tradingAccountType: 'CFD', lastAccountSummary: { AccountID: 100, AccountValuation: 1234.56 },
+    lastAccountPositions: { Status: 0, TotalRecords: 0, Records: [] },
+  };
   vm.runInNewContext(source, {
     module: testModule, GM: gm, URL, Intl, Date, console, TextDecoder, Uint8Array, crypto: require('node:crypto').webcrypto, AbortSignal,
-    location: testLocation,
+    location: testLocation, unsafeWindow: { ConnectionProxy: proxy },
     document: { getElementById: () => ({ textContent: accountLabel }) },
     navigator: { platform, locks: { request: async (_, __, callback) => callback({}) } },
     fetch: async (url, options) => {
+      if (url === '/UTSAPI.asmx/GetMarketInfo') {
+        marginRequests++;
+        assert.deepEqual(JSON.parse(options.body), { MarketID: 123 });
+        return { ok: true, json: async () => ({ d: { Name: 'Sample shares', Margin: margin } }) };
+      }
       if (url.startsWith('/GetTransactionHistoryCSVFile.aspx?')) {
         exportRequests++;
         assert.ok(url.includes('days=-1&transType=1'));
@@ -403,6 +435,10 @@ async function checkImports(platform, encoding) {
   assert.ok(requests.every(r => r.days === 7 && r.transType === 1 && r.currencyCode === ''));
   assert.equal(store[accountKey].incomplete, false);
   assert.equal(store[accountKey].fullHistory, false);
+  if (api.holdings) {
+    assert.equal(store[accountKey].positions.equity, 123456);
+    assert.equal(store[accountKey].positions.rows.length, 0);
+  }
   const writesAfterFirst = recordWrites;
   await api.pullData('incremental');
   assert.equal(recordWrites, writesAfterFirst);
@@ -478,7 +514,7 @@ async function checkImports(platform, encoding) {
   assert.equal(store['svko-stats:settings'].transferOverrides[cashRow.key].fingerprint, cashRow.fingerprint);
   assert.equal(store['svko-stats:settings'].calendarMonth, '2026-08');
   api.validateArchive(auditBackup);
-  assert.equal(auditBackup.schemaVersion,2);
+  assert.equal(auditBackup.schemaVersion, api.holdings ? 3 : 2);
   assert.throws(()=>api.validateArchive({...auditBackup,audit:undefined}),/audit/);
   testLocation.origin='https://example.com';
   const offline=await api.importArchive(auditBackup);
@@ -498,6 +534,8 @@ async function checkImports(platform, encoding) {
     await assert.rejects(api.pullData(), /signed-in/);
   }
   accountLabel = 'Account ID 100 SPREAD USD';
+  proxy.tradingAccountType = 'Spread';
+  proxy.lastAccountSummary.AccountValuation = 465.75;
   testLocation.pathname = '/'; assert.equal(api.brokerAccount(), null);
   testLocation.pathname = '/Advanced.aspx';
   testLocation.origin = 'https://platform-cfd.tradenation.com'; assert.equal(api.brokerAccount(), null);
@@ -508,6 +546,7 @@ async function checkImports(platform, encoding) {
   assert.deepEqual(requests.map(r => r.page), [0,2,3]);
   assert.ok(requests.every(r => r.days === -1 && !('currencyCode' in r)));
   assert.equal(store[prefix + 'account:' + spreadKey].source, 'trade-nation-spread');
+  if (api.holdings) assert.equal(store[prefix + 'account:' + spreadKey].positions.equity, 46575);
   assert.equal(store[api.recordKey(spreadKey, fixtures[0])].accountKey, spreadKey);
   assert.equal(JSON.stringify(Object.fromEntries(Object.entries(store).filter(([k]) => k.includes('trade-nation-cfd:')))), cfdBeforeSpread);
   const writesBeforeRepeat = recordWrites;
@@ -543,6 +582,51 @@ async function checkImports(platform, encoding) {
   assert.equal((await api.pullData('incremental')).verification.status, 'matched');
   assert.ok(requests.every(r => r.days > 0));
   assert.ok((await api.readArchive()).audit.some(a => a.status === 'failed' && !a.reviewed));
+  if (api.shareHoldings && platform === 'MacIntel' && encoding === 'utf8') {
+    const holding = { IsTotal: false, MarketName: 'Sample shares', MarketID: 123, CurrencyCode: 'USD-C',
+      OpeningPriceDecimal: 50, Direction: 'Buy', CreationTimeUTC: '2026-03-01T00:00:00Z', Stake: 1, BetPer: 1, NotionalValue: 75 };
+    proxy.tradingAccountType = 'CFD';
+    proxy.lastAccountPositions = { Status: 0, TotalRecords: 2, Records: [1,2].map(PositionID => ({ ...holding, PositionID })) };
+    notifications.length = 0;
+    await api.pullData();
+    assert.equal(marginRequests, 1);
+    const initial = JSON.parse(JSON.stringify(await api.readArchive()));
+    const contract = value => value.marketData.contracts[0].terms[key];
+    assert.equal(contract(initial).leverage, 20);
+    assert.equal(notifications.length, 0);
+    await api.pullData();
+    assert.equal(notifications.length, 0);
+    margin = '10%';
+    await api.pullData();
+    assert.equal(marginRequests, 3);
+    assert.equal(notifications.length, 1);
+    assert.match(notifications[0], /Sample shares · 20× → 10×/);
+    const updated = JSON.parse(JSON.stringify(await api.readArchive()));
+    const warnings = updated.audit.filter(w => w.status?.includes('Leverage changed'));
+    assert.equal(warnings.length, 1);
+    assert.equal(warnings[0].reviewed, false);
+    assert.equal(contract(updated).leverage, 10);
+    assert.equal(contract(updated).history.length, 1);
+    assert.equal(contract(updated).history[0].leverage, 20);
+    await api.pullData();
+    margin = 'N/A';
+    await api.pullData();
+    assert.equal(notifications.length, 1);
+    assert.equal(store[accountKey].leverageCheck.checked, 0);
+    assert.equal(store[accountKey].incomplete, false);
+    await api.updateWarnings(warnings, true);
+    const afterDelete = JSON.parse(JSON.stringify(await api.readArchive()));
+    assert.deepEqual(contract(afterDelete), contract(updated));
+    const target = offlineArchive('Win32');
+    await target.importArchive(afterDelete);
+    await target.importArchive(initial);
+    await target.importArchive(afterDelete);
+    assert.deepEqual(JSON.parse(JSON.stringify(contract(await target.readArchive()))), contract(updated));
+    const invalid = structuredClone(updated);
+    contract(invalid).history[0].marginPercent = 0;
+    await assert.rejects(target.importArchive(invalid), /margin terms/);
+    console.log('PASS: deduplicated pull checks, a single change alert, failed readings, preserved history after warning deletion and JSON merges.');
+  }
   console.log(`PASS: ${platform} ${encoding} export decoding, first-pull failure recovery and subsequent incremental collection.`);
   console.log('PASS: Spread endpoint and payload, USD identity guards, separate CFD and Spread archives with equal account IDs and references, incremental deduplication and combined backup validation.');
   console.log('PASS: automatic whole-export checks, historical differences, failed-check status, persistent changes and notifications.');
@@ -640,6 +724,593 @@ async function checkWarnings() {
   console.log('PASS: single and bulk warning deletion, stale views, review, account isolation, preserved revisions and conflicts, failed check, reopening and JSON merges.');
 }
 
+async function checkStreaks() {
+  const source = fs.readFileSync(path.join(__dirname, filename), 'utf8');
+  if (source.includes('@version      0.6.0')) return;
+  const module = { exports: {} }, store = {}, calls = [], searches = [], symbolWrites = [], schedules = [];
+  const unsafeWindow = { ConnectionProxy: { tradingAccountType: 'CFD', lastAccountSummary: { AccountID: 100 } } };
+  const location = { origin: 'https://platform-cfd.tradenation.com', pathname: '/Advanced.aspx' };
+  let label = 'Account ID 100 CFD USD', ambiguous = false;
+  const candle = (date, value) => date + 'T00:00:00+00:00,100,150,90,' + value + ',34';
+  vm.runInNewContext(source, { module, URL, Date, Intl, unsafeWindow, location, AbortSignal,
+    document: { getElementById: () => ({ textContent: label }) },
+    fetch: async (url, opts) => {
+      if (url === '/UTSAPI.asmx/GetMarketInfo') {
+        schedules.push(JSON.parse(opts.body).MarketID);
+        return { ok: true, json: async () => ({ d: { Name: 'Alpha', Margin: '8%', TierInfo: '1,$0,$1000,0.25|2,$1000,$2000,2' } }) };
+      }
+      assert.equal(url, '/UTSAPI.asmx/GetMarketQuote');
+      const q = JSON.parse(opts.body); searches.push(q.keyword);
+      assert.equal(q.search, true);
+      const market = { MarketName: q.keyword, MarketID: 123, BetPer: 1, Currency: 'USD-C', SuperGroupID: 5 };
+      return { ok: true, json: async () => ({ d: ambiguous ? [market, market] : [{ ...market, Currency: 'EUR-C' }, market] }) };
+    },
+    GM: {
+      async getValue(k, fallback) { return structuredClone(store[k] ?? fallback); },
+      async setValue(k, v) { store[k] = structuredClone(v); },
+      async getValues(keys) { return Object.fromEntries(keys.filter(k => k in store).map(k => [k, structuredClone(store[k])])); },
+      async setValues(values) { symbolWrites.push(Object.keys(values)); Object.assign(store, structuredClone(values)); },
+      async xmlHttpRequest(opts) {
+        assert.equal(opts.method, 'GET'); assert.equal(opts.anonymous, true);
+        assert.match(opts.url, /^https:\/\/charts\.finsatechnology\.com\/data\/day\/123\/mid\?l=\d+$/);
+        calls.push(opts.url);
+        return { status: 200, response: { data: [candle('2026-09-09', 116), candle('2026-09-08', 115), candle('2026-09-04', 100)] } };
+      },
+    },
+  });
+  const { holdings, dayNumber, streakRows, visibleStreaks, streakHeight, openPositions, loadPrices, missingPrice, parseCloses, closingValue } = module.exports;
+  const { priceCache, marketLabel, marketTitle, streakShape, streakSidebar, streakResult, streakColour, streakFill, streakPLText, streakExtremes } = module.exports;
+  const symbols = ['APPLE', 'APPLE - Mini', 'APPLE - EXTENDED HOURS', 'Test Company'].map((market,i) => ({ key: 'price' + i, market }));
+  store.price0 = { prices: { 1: 123 } };
+  await priceCache(symbols);
+  assert.deepEqual(symbols.map(s => s.ticker), ['AAPL','AAPL','AAPL',undefined]);
+  assert.deepEqual(symbolWrites, [['svko-stats:daily-mid:ticker:APPLE']]);
+  assert.equal(marketLabel('Test Company'), 'TEST');
+  assert.equal(marketLabel('A. B. Example'), 'ABEX');
+  assert.equal(marketTitle('Test Company', null, 222), 'Test Company · Ticker unavailable · TN 222');
+  assert.equal(marketTitle('APPLE', 'AAPL', 111), 'APPLE');
+  assert.equal(marketLabel('APPLE', 'AAPL'), 'AAPL');
+  store['svko-stats:daily-mid:ticker:Test Company'] = 'EXM';
+  await priceCache(symbols);
+  assert.equal(symbols.at(-1).ticker, 'EXM');
+  assert.equal(symbolWrites.length, 1);
+  assert.equal(store.price0.prices[1], 123);
+  assert.equal(searches.length + calls.length, 0);
+  console.log('PASS: saved ticker reuse, contract suffixes, name abbreviations, market IDs and no extra price requests.');
+  const n = d => dayNumber('2026-09-' + String(d).padStart(2, '0'));
+  const lot = (name, start, end, amount) => entry(raw('Trade Payable', '-17.00', 'USD', name, {
+    OpenPeriod: start + '/09/26 10:00:00', TransactionDate: end + '/09/26 16:00:00', Amount: amount,
+  }));
+  const rows = [lot('Alpha', '01', '07', '4'), lot('Alpha', '01', '05', '6'), lot('Alpha', '04', '06', '-1.25'),
+    lot('Alpha', '09', '10', '2'), lot('Beta', '06', '12', '1'), lot('Other', '12', '13', '1'),
+    lot('Day trade', '04', '04', '2'), lot('Bad size', '04', '05', ''), lot('Reversed', '09', '04', '1'),
+    { ...lot('Beta', '01', '12', '7'), accountKey: 'trade-nation-spread:100' }, entry(raw('Funding Charges', '1'))];
+  const analysed = analyse(rows, 'UTC');
+  const select = (start, end, market = '', a = account) => holdings(analysed, [a], {
+    ...filter, from: '2026-09-' + start, to: '2026-09-' + end, market,
+  }, 'UTC');
+  const out = select('04', '09');
+  const alpha = out.series.find(s => s.market === 'Alpha'), beta = out.series.find(s => s.market === 'Beta');
+  assert.equal(out.skipped, 1);
+  assert.equal(out.series.length, 4);
+  assert.equal(alpha.days.size, 5);
+  assert.deepEqual([4,5,6,7,8,9].map(d => alpha.days.get(n(d))?.size), [1125000000n,525000000n,400000000n,0n,undefined,200000000n]);
+  assert.equal(beta.days.get(n(7)).size, 100000000n);
+  const instruments = streakRows(out.series, {}).rows;
+  const visible = (start, end) => Array.from(visibleStreaks(instruments, n(start), n(end)),
+    ({ row, active }) => [row.name, active.from - n(1) + 1, active.to - active.from + 1]);
+  assert.deepEqual(visible(4, 4), [['Alpha',4,4], ['Bad size',4,2], ['Day trade',4,1]]);
+  assert.deepEqual(visible(7, 9), [['Alpha',4,4], ['Beta',6,4]]);
+  assert.deepEqual(visible(8, 8), [['Beta',6,4]]);
+  assert.deepEqual(visible(8, 9), [['Beta',6,4], ['Alpha',9,1]]);
+  assert.deepEqual(visible(10, 11), []);
+  assert.deepEqual(Array.from(visibleStreaks(instruments, n(7), n(8), n(8), n(8)), v => v.row.name), ['Beta']);
+  assert.deepEqual(Array.from(visibleStreaks(instruments, n(4), n(4), n(4), n(3)), v => v.row.name), ['Alpha', 'Bad size']);
+  const reentry = [lot('Again','06','07','4'), lot('Again','01','03','1'), lot('Again','04','05','2')];
+  const repeat = streakRows(holdings(analyse(reentry, 'UTC'), [account], filter, 'UTC').series, {}).rows;
+  assert.equal(visibleStreaks(repeat, n(3), n(7))[0].active.from, n(1));
+  assert.equal(visibleStreaks(repeat, n(5), n(7))[0].active.from, n(4));
+  assert.equal(visibleStreaks(repeat, n(6), n(7))[0].active.from, n(6));
+  assert.equal(repeat[0].days.get(n(7)).streak.from, n(6));
+  assert.equal(streakHeight(100, 10000).toFixed(2), '4.75');
+  assert.equal(streakHeight(2500, 10000).toFixed(2), '29.07');
+  assert.equal(streakHeight(25, 100), streakHeight(2500, 10000));
+  assert.equal(streakHeight(10000, 10000), 48);
+  const shapes = new Map([5000,10000,null,10000,0,5000].map((cents, i) => [i, { cents, exit: i === 4, streak: i < 5 ? 1 : 2 }]));
+  assert.equal(streakShape(shapes, 0, 10000), 'path("M0 4.88 Q8 4.88 16 4.88 T32 2.44 V45.56 Q24 43.12 16 43.12 T0 43.12 Z")');
+  assert.equal(streakShape(shapes, 1, 10000), 'path("M0 2.44 Q8 0 16 0 T32 0 V48 Q24 48 16 48 T0 45.56 Z")');
+  assert.match(streakShape(shapes, 3, 10000), /^path\("M0 0 Q8 0 16 0 T32 0 /);
+  assert.match(streakShape(shapes, 5, 10000), /^path\("M0 4.88 Q8 4.88 16 4.88 T32 4.88 /);
+  console.log('PASS: full row peak, common log scale, smooth boundaries and no curves across gaps, exits or unknown days.');
+  console.log('PASS: visible streaks, partial overlap, longest duration, re-entry, ties, chronological ordering, empty windows and exposure thickness.');
+  assert.equal(select('06', '06', 'Beta').series.length, 1);
+  assert.equal(select('06', '06', 'Other').series.length, 0);
+  assert.equal(holdings(analysed, [account], { ...filter, from: '2026-09-06' }, 'UTC', true).from, n(1));
+  assert.equal(missingPrice(select('04','04','Day trade').series[0], {}, n(9)), Infinity);
+  assert.equal(missingPrice(select('04','04','Bad size').series[0], {}, n(9)), Infinity);
+  assert.equal(closingValue(125000000n, 43.124, 1), 5391);
+  assert.equal(closingValue(10000000n, 400, 0.1), 40000);
+  assert.equal(closingValue(10000000n, 400, null), null);
+  const p = { PositionID: 7, MarketName: 'Alpha', MarketID: 123, IsTotal: false, Stake: 1.5,
+    CreationTimeUTC: '2026-09-03T23:30:00.0000000Z', CurrencyCode: 'USD-C', BetPer: 1, NotionalValue: 129, Direction: 'Buy', OpeningPriceDecimal: 75 };
+  const proxy = unsafeWindow.ConnectionProxy;
+  proxy.lastAccountPositions = { Status: 0, TotalRecords: 2, Records: [{ IsTotal: true }, p] };
+  const positions = openPositions(account);
+  assert.equal(positions.rows.length, 1);
+  positions.at = Date.parse('2026-09-08T21:00:00Z');
+  const opened = select('04','10','Alpha',{ ...account, positions });
+  assert.equal(opened.series[0].days.get(n(4)).size, 1275000000n);
+  assert.equal(streakRows(opened.series, {}).rows[0].days.get(n(8)).cents, 12900);
+  assert.equal(opened.series[0].days.get(n(9)).size, 200000000n);
+  assert.equal(holdings({rows:[]}, [{...account,positions}], filter, 'Europe/Belgrade').series[0].days.size, 5);
+  assert.equal(holdings({rows:[]}, [{...account,positions,incomplete:true}], filter, 'UTC').series.length, 0);
+  assert.throws(() => validateArchive({ ...archive, accounts: [{ ...account, positions: { ...positions, rows: [...positions.rows,...positions.rows] } }] }), /open positions/);
+  assert.equal(openPositions({ ...account, id: '999' }), null);
+  proxy.lastAccountPositions.Records = [p,p]; assert.equal(openPositions(account), null);
+  proxy.lastAccountPositions.Records = [p]; assert.equal(openPositions(account), null);
+  proxy.lastAccountPositions.TotalRecords = 1; proxy.unstableConnection = true; assert.equal(openPositions(account), null);
+  const load = (s, d = 9) => loadPrices(s, account, n(d), () => true);
+  label = 'Account ID 200 CFD USD'; await load(alpha);
+  label = 'Account ID 100 CFD USD'; await loadPrices(alpha, account, n(9), () => false);
+  assert.equal(searches.length, 0);
+  const saved = await load(alpha);
+  assert.equal(saved.assetClass, 'Shares');
+  assert.equal(saved.terms[key].marginPercent, 2);
+  assert.equal(saved.terms[key].leverage, 50);
+  assert.equal(saved.terms[key].observedOn, '2026-09-09');
+  assert.equal(searches.length, 1); assert.equal(calls.length, 1);
+  assert.equal(saved.prices[n(9)], undefined);
+  await load(alpha); await load(select('05','06','Alpha').series[0]);
+  assert.deepEqual(schedules, [123]);
+  delete store[alpha.key].terms;
+  const backfill = await load(alpha);
+  assert.deepEqual(schedules, [123,123]);
+  assert.equal(backfill.terms[key].leverage, 50);
+  assert.equal(searches.length, 1);
+  assert.deepEqual({ ...backfill.prices }, { ...saved.prices });
+  const { firstTier, marketClass } = module.exports;
+  const terms = (Margin,TierInfo) => firstTier({ Name: 'Index', Margin, TierInfo }, 'Index', n(5));
+  assert.equal(terms('0.5%','1,$0,$500,0.4|2,$500,$1000,1').leverage, 500);
+  assert.equal(terms('10%',null).marginPercent, 10);
+  assert.equal(terms('0%',null), null);
+  assert.equal(terms('20%','2,$1,$1000,0.2'), null);
+  assert.equal(terms('N/A',null), null);
+  assert.equal(firstTier({ Name: 'Beta', Margin: '10%' }, 'Alpha', n(5)), null);
+  assert.equal(marketClass('US Tech 100'), 'Indices');
+  assert.equal(marketClass('Example', { groupID: 36 }), 'Shares');
+  assert.equal(marketClass('Example', { groupID: 20 }), 'FX');
+  const groups = [alpha, { ...alpha, key: 'idx', market: 'Example index' }, { ...alpha, key: 'fx', market: 'Example pair' }];
+  const { maxima } = streakRows(groups, { [alpha.key]: saved, idx: { ...saved, groupID: 1, betPer: 0.001 }, fx: { ...saved, groupID: 20, betPer: 0.01 } });
+  assert.equal(maxima.get('Shares'), 112500);
+  assert.equal(maxima.get('Indices'), 112500000);
+  assert.equal(maxima.get('FX'), 11250000);
+  const { shareHoldings, holdingPercent } = module.exports;
+  const sampleRows = [
+    { assetClass: 'Shares', days: new Map([[1, { cents: 60000 }], [2, { cents: 40000 }], [3, { cents: null }], [4, { exit: true }]]) },
+    { assetClass: 'Shares', days: new Map([[1, { cents: 40000 }], [2, { cents: 50000 }], [3, { cents: 50000 }]]) },
+    { assetClass: 'Indices', days: new Map([[1, { cents: 10000000 }], [4, { cents: null }]]) },
+    { assetClass: 'Unclassified', days: new Map([[5, { cents: 10000 }]]) },
+  ];
+  const shares = shareHoldings(sampleRows, [50000, 30000, 60000, 15000, 20000].map((cents, i) => ({ cents, day: i + 1 })));
+  assert.equal(shares.daily.get(1).holding, 100000);
+  assert.equal(shares.peak.day, 2);
+  assert.equal(holdingPercent(shares.peak.holding, shares.peak.equity), '300%');
+  assert.equal(shares.daily.get(3).holding, null);
+  assert.equal(shares.daily.get(4).holding, 0);
+  assert.equal(shares.last.holding, null);
+  for (const [value,equity] of [[null,50000],[50000,0],[50000,null],[50000,-5000]]) assert.equal(holdingPercent(value,equity), 'N/A');
+  assert.equal(holdingPercent(1,100000), '<0.1%');
+  assert.equal(holdingPercent(22500,30000), '75%');
+  console.log('PASS: gross share holdings as a percentage of same-day equity, peaks, indices, exits and unknown data.');
+  console.log('PASS: independent scales for shares, indices and FX, verified first margin tier, failed data checks and one local backfill without reloading prices.');
+  assert.equal(calls.length, 1);
+  const prices = { [alpha.key]: saved };
+  const points = streakRows(out.series, prices).rows[0].days;
+  assert.equal(points.get(n(4)).cents, 112500);
+  assert.equal(points.get(n(5)).cents, 52500);
+  assert.equal(points.get(n(5)).quoteDay, n(4));
+  assert.equal(points.get(n(7)).exit, true);
+  assert.equal(points.get(n(9)).cents, null);
+  assert.equal(points.get(n(7)).streak.peak, 112500);
+  assert.equal(points.get(n(7)).streak.peakDay, n(4));
+  assert.equal(points.get(n(9)).streak.peak, null);
+  assert.equal(points.get(n(9)).streak.missingValues, true);
+  assert.equal(points.get(n(9)).streak.closed, false);
+  assert.equal(points.get(n(7)).streak.closed, true);
+  const { streakMargin } = module.exports;
+  const marginFor = (d, items, cache) => streakMargin(streakRows(items, cache).rows[0], n(d), items, cache);
+  assert.equal(marginFor(4, [alpha], prices).cents, 2250);
+  assert.equal(marginFor(5, [alpha], prices).cents, 1050);
+  assert.equal(marginFor(7, [alpha], prices), null);
+  assert.equal(marginFor(9, [alpha], prices), null);
+  assert.equal(marginFor(4, [alpha], { [alpha.key]: { ...saved, terms: {} } }), null);
+  const earlier = { ...terms('2.25%'), observedOn: '2026-09-04' };
+  const changed = { ...terms('5%'), history: [earlier] };
+  const scheduled = { [alpha.key]: { ...saved, terms: { [key]: changed } } };
+  assert.equal(marginFor(4, [alpha], scheduled).cents, 2531);
+  assert.equal(marginFor(5, [alpha], scheduled).cents, 2625);
+  assert.equal(marginFor(5, [alpha], scheduled).percent, 5);
+  const mini = { ...alpha, key: 'mini', market: 'Alpha - Mini' };
+  const combined = marginFor(4, [alpha, mini], { ...scheduled, mini: { ...saved, terms: { [key]: terms('7.5%') } } });
+  assert.equal(combined.percent, 4.875);
+  assert.equal(combined.cents, 10969);
+  const snap = { ...alpha, days: new Map([[n(4), { size: 1n, account: key, at: n(4)*86400000, notional: 10100, funding: 0, realised: 0 }]]) };
+  assert.equal(marginFor(4, [snap], scheduled).cents, 227);
+  assert.equal(marginFor(4, [{ ...snap, conflict: true }], scheduled), null);
+  assert.equal(marginFor(4, [{ ...snap, betPer: 10 }], scheduled), null);
+  console.log('PASS: margin estimates use dated contract terms, first known rates, weighted holdings, weekend closes and reported snapshots.');
+  assert.equal(streakRows(opened.series, {}).rows[0].days.get(n(7)).streak.closed, false);
+  assert.equal(streakRows(opened.series, {}).rows[0].days.get(n(7)).streak.peak, 12900);
+  const weekend = select('06','06','Beta').series[0];
+  assert.equal(missingPrice(weekend, {}, n(9)), n(4));
+  const markets = ['One','Two','Three','Four','Five'].map(market => ({
+    key: market, market, days: new Map([4,5,6,7,8].map(d => [n(d), { size: 100000000n }])),
+  }));
+  const checked = { prices: { [n(3)]: 120, [n(8)]: 125 }, ranges: [[n(3), n(8)]] };
+  const priced = { ...checked, prices: { ...checked.prices, [n(4)]: 123 } };
+  const quotes = { One: checked, Two: checked, Three: checked, Four: checked, Five: priced };
+  const closures = (items = markets, prices = quotes) => module.exports.possibleClosures(items, prices, n(7));
+  assert.deepEqual([...closures().keys()], [n(4)]);
+  assert.equal(closures().get(n(4)).missing, 4);
+  assert.equal(closures().get(n(4)).total, 5);
+  assert.equal(closures(markets.slice(0,2)).size, 0);
+  assert.equal(closures(markets.slice(0,3)).size, 1);
+  assert.equal(closures(markets, { ...quotes, Four: priced }).size, 0);
+  assert.equal(closures(markets, { ...quotes, Four: undefined }).size, 0);
+  assert.equal(closures(markets, { ...quotes, Four: { ...checked, failedOn: n(7) } }).size, 0);
+  assert.equal(closures(markets, { ...quotes, Four: { ...checked, ranges: [] } }).size, 0);
+  assert.equal(closures([...markets.slice(0,3), { ...markets[3], market: 'One - Mini' }, markets[4]]).size, 0);
+  assert.equal(closures([...markets, { ...markets[4], market: 'One - EXTENDED HOURS' }]).size, 0);
+  const inactive = size => ({ ...markets[0], days: new Map([[n(4), { size }]]) });
+  assert.equal(closures([inactive(0n), inactive(null), ...markets.slice(1)]).size, 0);
+  assert.equal(closures([{ ...markets[0], conflict: true }, ...markets.slice(1)]).size, 0);
+  console.log('PASS: possible closures use checked weekday gaps, distinct held instruments and completed dates only.');
+  await load(alpha, 10); assert.equal(searches.length, 1); assert.equal(calls.length, 2);
+  await load(alpha, 10); assert.equal(calls.length, 2);
+  const later = { ...alpha, days: new Map([[n(19), { size: 1n }]]) };
+  const gap = await load(later, 22);
+  assert.equal(missingPrice({ ...alpha, days: new Map([[n(15), { size: 1n }]]) }, gap, n(22)), n(15));
+  ambiguous = true; await load(beta); await load(beta);
+  assert.equal(searches.length, 2); assert.equal(calls.length, 3);
+  assert.throws(() => parseCloses({ data: [candle('2026-09-05', 0)] }, n(9)), /Invalid/);
+  assert.throws(() => parseCloses({ data: [candle('2026-09-05', 1), candle('2026-09-05', 2)] }, n(9)), /Invalid/);
+  const timeline = { ...account, coverageFrom: '2026-09-01T00:00:00Z', positions: { ...positions, rows: [], equity: 94000 } };
+  const cashEntry = (time, amount, balance) => entry(raw('Funding Charges', amount, 'USD', 'Index', {
+    TransactionDate: time + '/09/26 18:00:00', Balance: balance,
+  }));
+  const cash = [cashEntry('03', '-3', '1000'), cashEntry('03', '-2', '1003')];
+  const curve = (input, extra = {}) => {
+    const data = analyse(input, 'UTC');
+    const history = holdings(data, [timeline], { ...filter, from: '2026-09-04', to: '2026-09-10' }, 'UTC');
+    const stored = Object.fromEntries(history.series.map(s => [s.key, { betPer: 1, prices: { [n(4)]: 110, [n(7)]: 90 } }]));
+    return module.exports.accountValues(data, [timeline], history, { ...stored, ...extra }, 'UTC');
+  };
+  const long = lot('Alpha', '01', '09', '3'), short = lot('Alpha', '01', '09', '-1');
+  const equity = curve([...cash, long, short]);
+  assert.deepEqual(Array.from(equity.points, p => p.cents), [102000,102000,102000,98000,94000]);
+  assert.equal(equity.low.day, n(8));
+  assert.equal(equity.latest.reported, true);
+  assert.equal(equity.fall.cents, 8000);
+  assert.equal(equity.fall.peak.day, n(4));
+  assert.equal(equity.fall.bottom.day, n(8));
+  assert.equal(curve([...cash,short]).points[0].cents, 99000);
+  assert.equal(curve([...cash,long,{...short,raw:{...short.raw,OpenPrice:''}}]).points.length, 1);
+  assert.equal(curve([...cash,long], { [alpha.key]: null }).points.length, 1);
+  assert.equal(curve([...cash, cashEntry('03','-1','500')]).points.length, 1);
+  const debit = (amount, balance) => entry(raw('Fund payable', amount, 'USD',
+    'Currency conversion from USD-C to DKK-C @ 5', { TransactionDate: '04/09/26 20:00:00', Balance: balance }));
+  const rounded = curve([...cash, debit('-0.10','999.79'), debit('-0.10','999.90')]);
+  assert.equal(rounded.points[0].cents, 99979);
+  assert.equal(curve([...cash, debit('-0.10','999.78'), debit('-0.10','999.90')]).points.length, 1);
+  assert.equal(curve([...cash, cashEntry('04', '-2', '998.00'), cashEntry('04', '3', '1001.00')]).points[0].cents, 100100);
+  const foreign = { ...long, raw: { ...long.raw, Currency: 'DKK' } };
+  assert.equal(curve([...cash,foreign]).points.length, 1);
+  const fxEntry = (action, amount, currency, description) => entry(raw(action, amount, currency, description, { TransactionDate: '04/09/26 17:30:00', Balance: '1000' }));
+  const fx = [
+    fxEntry('Funding Charges','-10','DKK','Alpha'),
+    fxEntry('Fund receivable','10','DKK','Currency conversion to DKK-C from USD-C @ 5'),
+    fxEntry('Fund payable','-2','USD','Currency conversion from USD-C to DKK-C @ 5'),
+  ];
+  assert.deepEqual(Array.from(curve([...cash,foreign,...fx]).points, p=>p.cents), [100600,100600,100600,94000]);
+  assert.equal(curve([...cash,foreign,...fx.slice(0,2)]).points.length, 1);
+  const exposure = (postings, price = 110) => {
+    const sample = analyse([foreign, lot('Beta', '01', '09', '1'), ...postings], 'UTC');
+    const { series } = holdings(sample, [timeline], { ...filter, from: '2026-09-04', to: '2026-09-09' }, 'UTC');
+    const daily = Object.fromEntries(series.map(s => [s.key, { betPer: 1, prices: { [n(4)]: price, [n(7)]: 110 } }]));
+    const { rows, maxima } = streakRows(series, daily);
+    return { days: rows.find(r => r.name === 'Alpha').days, maximum: maxima.get('Unclassified') };
+  };
+  const inverse = exposure(fx);
+  assert.equal(inverse.days.get(n(4)).local, 33000);
+  assert.equal(inverse.days.get(n(4)).rate, '1 USD = 5 DKK');
+  assert.equal(inverse.days.get(n(4)).cents, 6600);
+  assert.equal(inverse.maximum, 11000);
+  assert.equal(inverse.days.get(n(6)).cents, 6600);
+  assert.equal(inverse.days.get(n(7)).cents, null);
+  assert.equal(inverse.days.get(n(9)).exit, true);
+  const direct = [
+    fxEntry('Funding Charges','8','DKK','Alpha'),
+    fxEntry('Fund payable','-8','DKK','Currency conversion from DKK-C to USD-C @ 0.125'),
+    fxEntry('Fund receivable','1','USD','Currency conversion to USD-C from DKK-C @ 0.125'),
+  ];
+  assert.equal(exposure(direct).days.get(n(4)).cents, 4125);
+  assert.equal(exposure(direct).days.get(n(4)).rate, '1 DKK = 0.125 USD');
+  assert.equal(exposure(direct, 100.012).days.get(n(4)).cents, 3750);
+  assert.equal(exposure([...direct, ...fx]).days.get(n(4)).cents, null);
+  assert.equal(exposure(fx.slice(0, 2)).days.get(n(4)).cents, null);
+  assert.equal(exposure(fx.map(r => ({ ...r, accountKey: 'trade-nation-cfd:200' }))).days.get(n(4)).cents, null);
+  assert.equal(exposure(fx, null).days.get(n(4)).cents, null);
+  console.log('PASS: shared USD exposure scale, direct and inverse rates, rounding after conversion, weekends, missing or conflicting rates and account isolation.');
+  const funded = { ...timeline, completedAt: '2026-09-12T21:00:00Z' };
+  const dailyPL = (entries, d, closes, a = funded) => {
+    const { series } = holdings(analyse(entries, 'UTC'), [a], filter, 'UTC');
+    const cache = Object.fromEntries(series.map(s => [s.key, { betPer: 1, prices: closes }]));
+    const row = streakRows(series, cache).rows.find(r => r.name === 'Alpha');
+    return row.days.get(n(d));
+  };
+  const openPL = (...args) => dailyPL(...args).openPL;
+  const closes = { [n(1)]: 110, [n(2)]: 110, [n(3)]: 95, [n(4)]: 105, [n(7)]: 200 };
+  const half = lot('Alpha', '01', '02', '1');
+  half.raw.Action = 'Trade Receivable'; half.raw.ProfitLoss = '10.00';
+  const pair = [half, lot('Alpha', '01', '08', '1')];
+  assert.equal(openPL(pair, 1, closes), 2000);
+  assert.equal(openPL(pair, 2, closes), 1000);
+  assert.equal(openPL([short], 1, closes), -1000);
+  assert.equal(openPL([long, short], 3, closes), -1000);
+  assert.equal(openPL([foreign, ...fx], 4, { [n(4)]: 110 }), 600);
+  assert.equal(openPL([foreign], 4, { [n(4)]: 110 }), null);
+  assert.equal(openPL([], 8, {}, { ...funded, positions }), 1650);
+  assert.equal(openPL([], 8, {}, { ...funded, positions: { ...positions, rows: [{ ...positions.rows[0], side: -1 }] } }), -1650);
+  assert.equal(openPL(pair, 3, closes), -500);
+  assert.equal(openPL(pair, 3, { [n(3)]: 95 }), -500);
+  assert.equal(openPL(pair, 6, closes), 500);
+  assert.equal(openPL(pair, 2, {}), null);
+  assert.equal(openPL(pair, 8, closes), null);
+  console.log('PASS: open P/L on the selected day, partial sales, long and short lots, snapshots, foreign exchange and gaps.');
+  const gain = dailyPL(pair, 1, closes), partial = dailyPL(pair, 2, closes), openLoss = dailyPL(pair, 3, closes);
+  const flat = dailyPL(pair, 1, { [n(1)]: 100 }), unknown = dailyPL(pair, 1, {});
+  assert.equal(streakPLText(gain), 'Open P/L +$20.00 / +9.09%');
+  assert.equal(streakPLText(partial), 'Open P/L +$10.00 / +9.09%');
+  assert.equal(streakPLText(openLoss), 'Open P/L -$5.00 / -5.26%');
+  assert.equal(streakPLText(flat), 'Open P/L $0.00 / 0%');
+  assert.equal(streakPLText(unknown), 'Open P/L N/A');
+  assert.equal(streakPLText({ openPL: 1, plPercent: 0.001 }), 'Open P/L +$0.01 / +0.001%');
+  assert.equal(streakPLText({ openPL: -300, plPercent: null }), 'Open P/L -$3.00 / N/A');
+  assert.equal(gain.colour, partial.colour);
+  assert.equal(gain.colour, streakColour(20 / 220 * 100));
+  assert.equal(dailyPL([foreign, ...fx], 4, { [n(4)]: 110 }).colour, gain.colour);
+  assert.equal(dailyPL([short], 1, closes).colour, streakColour(-10 / 110 * 100));
+  assert.equal(flat.colour, streakColour(0));
+  assert.equal(unknown.colour, null);
+  assert.equal(dailyPL(pair, 8, closes).colour, null);
+  assert.equal(new Set(Array.from({ length: 401 }, (_, i) => streakColour((i - 200) / 10))).size, 401);
+  const shades = new Map([gain, openLoss, unknown, flat].map((point, i) => [i, { ...point, streak: gain.streak }]));
+  assert.equal(streakFill(shades, 0), `linear-gradient(to right, ${gain.colour} -35%, ${gain.colour} 35% 65%, ${openLoss.colour} 135%)`);
+  assert.equal(streakFill(shades, 1), `linear-gradient(to right, ${gain.colour} -35%, ${openLoss.colour} 35% 65%, ${openLoss.colour} 135%)`);
+  assert.equal(streakFill(shades, 2), '#9ca9b6');
+  assert.equal(streakFill(shades, 3), flat.colour);
+  shades.get(1).streak = openLoss.streak;
+  assert.equal(streakFill(shades, 0), gain.colour);
+  console.log('PASS: signed open P/L relative to gross holding, continuous shades, smooth joins and isolated gaps.');
+  {
+    const closed = (start, end, size, close, pl) => {
+      const trade = lot('Alpha', start, end, size);
+      Object.assign(trade.raw, { ClosePrice: close, ProfitLoss: pl, Action: Number(pl) < 0 ? 'Trade Payable' : 'Trade Receivable' });
+      return trade;
+    };
+    const extremes = (quotes, from = '2026-09-01') => {
+      const entries = [closed('03', '08', '9', '100', '0.00'), closed('01', '08', '1', '100', '0.00'), lot('Alpha', '09', '12', '3')];
+      const { series } = holdings(analyse(entries, 'UTC'), [funded], { ...filter, from, to: '2026-09-11' }, 'UTC');
+      const { days, streaks } = streakRows(series, { [series[0].key]: { betPer: 1, prices: quotes } }).rows[0];
+      return streaks.map(streak => ({ ...streak, ...streakExtremes(days, streak, d => (d - n(1) + 1) + ' Sep') }));
+    };
+    const moves = { [n(1)]: 125, [n(2)]: 80, [n(3)]: 105, [n(4)]: 94, [n(7)]: 105, [n(9)]: 90 };
+    const [both, later] = extremes(moves);
+    assert.equal(both.profitDay, n(3));
+    assert.equal(both.lossDay, n(4));
+    assert.equal(both.profit, 'Peak profit 4.76% on 3 Sep · $50.00');
+    assert.equal(both.loss, 'Max loss 6.38% on 4 Sep · $60.00');
+    assert.equal(later.profit, 'No profitable day recorded');
+    assert.equal(later.loss, 'Max loss 11.11% on 9 Sep · $30.00');
+    const [trimmed] = extremes(moves, '2026-09-05');
+    assert.equal(trimmed.profit, 'Peak profit 4.76% on 7 Sep · $50.00');
+    assert.equal(trimmed.loss, 'Max loss 6.38% on 5 Sep · $60.00');
+    const [up, missing] = extremes({ [n(1)]: 100, [n(4)]: 110 });
+    assert.equal(up.profitDay, n(4));
+    assert.equal(up.lossDay, undefined);
+    assert.equal(up.loss, null);
+    assert.equal(missing.profit, 'Peak profit N/A');
+    assert.equal(missing.loss, null);
+    const [even] = extremes({ [n(1)]: 100 });
+    assert.equal(even.profit, 'No profitable day recorded');
+    assert.equal(even.loss, null);
+    console.log('PASS: peak profit and maximum loss by absolute USD, same-day percentages, first ties, period clipping, separate streaks and missing data.');
+    const sale = closed('01', '02', '2', '125', '50.00');
+    const shortExit = closed('03', '03', '-1', '125', '-25.00');
+    const history = [sale, shortExit, entry(raw('Funding Charges', '-1.00', 'USD', 'Alpha', { TransactionDate: '02/09/26 18:00:00' }))];
+    const sold = dailyPL(history, 2, { [n(1)]: 105, [n(2)]: 101 });
+    assert.equal(sold.openPL, null);
+    assert.equal(sold.colour, null);
+    assert.equal(sold.streak.peak, 21000);
+    assert.equal(sold.streak.profitDay, n(2));
+    assert.equal(sold.totalPL, 5000);
+    assert.equal(sold.totalPercent, 20);
+    assert.equal(streakResult(sold.streak), 'P/L $50.00 − 2% cost ($1.00) = $49.00');
+    const stopped = dailyPL(history, 3, {});
+    assert.equal(stopped.streak.lossDay, n(3));
+    assert.equal(stopped.streak.profitDay, undefined);
+    assert.equal(stopped.totalPL, -2500);
+    assert.equal(stopped.totalPercent, -20);
+    const noPrice = dailyPL([closed('01', '02', '2', '', '50.00')], 2, {});
+    assert.equal(noPrice.totalPL, 5000);
+    assert.equal(noPrice.totalPercent, null);
+    assert.equal(streakExtremes(new Map([[n(2), noPrice]]), noPrice.streak, () => '2 Sep').profit, 'Peak profit N/A on 2 Sep · $50.00');
+    console.log('PASS: realised exit peaks before funding, day trades, short losses, missing exit prices and re-entry.');
+    const split = [closed('01', '02', '1', '110', '10.00'), closed('01', '02', '1', '130', '30.00'), closed('01', '04', '1', '110', '10.00')];
+    const afterSale = d => dailyPL(split, d, { [n(2)]: 90, [n(3)]: 115 });
+    assert.equal(afterSale(2).openPL, -1000);
+    assert.equal(afterSale(2).totalPL, 3000);
+    assert.equal(afterSale(2).totalPercent, 30 / 330 * 100);
+    assert.equal(afterSale(3).totalPL, 5500);
+    assert.equal(afterSale(3).totalPercent, 55 / 355 * 100);
+    assert.equal(afterSale(4).totalPL, 5000);
+    assert.equal(afterSale(4).totalPercent, 50 / 350 * 100);
+    assert.equal(afterSale(4).streak.profitDay, n(3));
+    assert.equal(afterSale(4).streak.lossDay, undefined);
+    assert.equal(dailyPL(split, 2, {}).totalPL, null);
+    console.log('PASS: partial exits counted once, combined realised and open P/L, gross exit values and missing remaining holdings.');
+    const localSale = closed('01', '04', '1', '90', '-10.00');
+    Object.assign(localSale.raw, { Currency: 'DKK', TransactionDate: fx[0].raw.TransactionDate });
+    const converted = dailyPL([localSale, ...fx.slice(1)], 4, {});
+    assert.equal(converted.totalPL, -200);
+    assert.equal(converted.soldCents, 1800);
+    assert.equal(converted.totalPercent, -2 / 18 * 100);
+    assert.equal(dailyPL([localSale], 4, {}).totalPL, null);
+    const { series } = holdings(analyse([sale], 'UTC'), [funded], filter, 'UTC');
+    const exitFor = cache => streakRows(series, cache).rows[0].days.get(n(2));
+    assert.equal(exitFor({}).totalPL, 5000);
+    assert.equal(exitFor({}).totalPercent, null);
+    assert.equal(exitFor({ [series[0].key]: { betPer: 10 } }).soldCents, 2500);
+    console.log('PASS: booked USD result and exit value with currency conversion, unresolved trades and contract multipliers.');
+  }
+  const booked = (date, amount, action = 'Funding Charges', name = 'Alpha') =>
+    entry(raw(action, amount, 'USD', name, { TransactionDate: date + '/09/26 18:00:00' }));
+  const fees = [lot('Alpha','01','05','1'), lot('Alpha','03','07','2'), lot('Alpha','09','10','4'),
+    booked('01','-1.00'), booked('04','-1.40'), booked('04','0.30','Funding Refund'), booked('07','-0.10'),
+    booked('08','-8.00'), booked('09','-2.00'), booked('04','3.00','Trading Adjustment(Div)'),
+    booked('04','-9.00','Commission'), booked('04','-1.00','Funding Charges','Elsewhere'),
+    { ...booked('04','-50.00'), accountKey: 'trade-nation-spread:100' }];
+  const costs = (records, accounts = [funded], from = filter.from) => {
+    const selected = holdings(analyse(records, 'UTC'), accounts, { ...filter, from }, 'UTC');
+    return Array.from(streakRows(selected.series, {}).rows.find(r => r.name === 'Alpha').streaks, s => s.funding);
+  };
+  assert.deepEqual(costs(fees), [-220, -200]);
+  assert.deepEqual(costs(fees, [funded], '2026-09-04'), [-120, -200]);
+  assert.deepEqual(costs(fees, [{ ...funded, coverageFrom: '2026-09-03T00:00:00Z' }]), [null, -200]);
+  assert.deepEqual(costs(fees, [{ ...funded, incomplete: true }]), [null, null]);
+  assert.deepEqual(costs([long]), [0]);
+  assert.deepEqual(costs([long, booked('04','1.00','Funding Refund')]), [100]);
+  assert.deepEqual(costs([foreign,...fx,...fx]), [-400]);
+  assert.deepEqual(costs([foreign,...fx.slice(0,2)]), [null]);
+  const spread = { ...funded, key: 'trade-nation-spread:100', source: 'trade-nation-spread' };
+  const extra = [lot('Alpha - Mini','03','05','1'), booked('04','-1.00','Funding Charges','Alpha - Mini')];
+  assert.deepEqual(costs([...fees,...extra.map(r=>({...r,accountKey:spread.key}))], [funded, spread]), [-320, -200]);
+  console.log('PASS: net funding per streak, re-entry, clipping, overlapping lots, refunds, account isolation, combined markets, grouped conversions and missing coverage.');
+  const results = (records, range = filter, accounts = [funded]) => {
+    const h = holdings(analyse(records, 'UTC'), accounts, range, 'UTC');
+    return streakRows(h.series, {}).rows[0].streaks;
+  };
+  const winners = fees.map((r,i) => i === 0 ? { ...r, raw: { ...r.raw, Action: 'Trade Receivable', ProfitLoss: '117.00' } } : r);
+  const [win, loss] = results(winners);
+  assert.equal(win.realised, 10000);
+  assert.equal(loss.realised, -1700);
+  assert.equal(streakResult(win), 'P/L $100.00 − 2.2% cost ($2.20) = $97.80');
+  assert.equal(streakResult(loss), 'P/L -$17.00 − cost ($2.00) = -$19.00');
+  assert.equal(streakResult({ ...win, funding: 500 }), 'P/L $100.00 + 5% refund ($5.00) = $105.00');
+  assert.equal(streakResult({ ...win, funding: -1 }), 'P/L $100.00 − <0.1% cost ($0.01) = $99.99');
+  assert.equal(streakResult({ ...win, realised: 0 }), 'P/L $0.00 − cost ($2.20) = -$2.20');
+  assert.equal(streakResult({ ...win, funding: null }), 'P/L $100.00 · Net funding N/A · Net N/A');
+  const ongoing = results(winners, { ...filter, to: '2026-09-05' })[0];
+  assert.equal(streakResult(ongoing), '');
+  assert.equal(streakSidebar(ongoing).costs, 'Streak cost -$2.10');
+  assert.equal(streakSidebar(win).costs, 'Streak cost -$2.20');
+  const sidebar = (days, funding) => streakSidebar({ from: n(1), to: n(1) + days - 1, funding });
+  assert.equal(sidebar(72, -321).text, 'for 72 days\ncost -$3.21');
+  assert.equal(sidebar(72, -321).costs, 'Streak cost -$3.21');
+  assert.equal(sidebar(1, 123).text, 'for 1 day\ncost +$1.23');
+  assert.equal(sidebar(1, 123).costs, 'Streak cost +$1.23');
+  assert.equal(sidebar(103, null).text, 'for 103 days\ncost N/A');
+  assert.equal(sidebar(103, null).costs, 'Streak cost N/A');
+  assert.equal(sidebar(1, 0).text, 'for 1 day\ncost $0.00');
+  assert.equal(sidebar(1, 0).costs, 'Streak cost $0.00');
+  console.log('PASS: streak sidebar and tooltip show duration, signed costs, zero and unavailable funding.');
+  assert.equal(streakResult(results(winners, { ...filter, from: '2026-09-06' })[0]), 'P/L in selected period -$17.00 − cost ($0.10) = -$17.10');
+  assert.equal(results([...winners,...extra.map(r=>({...r,accountKey:spread.key}))], filter, [funded, spread])[0].realised, 8300);
+  const converted = [entry(raw('Trade Receivable','32.00','DKK')), entry(raw('Trade Receivable','32.00','DKK')),
+    entry(raw('Fund payable','-64.00','DKK','Currency conversion from DKK-C to USD-C @ 0.15625')),
+    entry(raw('Fund receivable','10.00','USD','Currency conversion to USD-C from DKK-C @ 0.15625'))];
+  assert.equal(results(converted)[0].realised, 1000);
+  assert.equal(results(converted.slice(0,3))[0].realised, null);
+  assert.equal(results([lot('Single','02','02','1')])[0].peak, null);
+  console.log('PASS: peak amount and date, final and partial closes, net result, real cost percentage, credits, losses, clipped periods and grouped trade conversions.');
+  const cut = { ...filter, from: '2026-09-06', to: '2026-09-07' };
+  const sample = analyse([...cash, long], 'UTC');
+  const clipped = holdings(sample, [timeline], cut, 'UTC');
+  const inRange = module.exports.accountValues(sample, [timeline], clipped, prices, 'UTC');
+  assert.equal(inRange.points.length, 1);
+  assert.equal(inRange.latest.day, n(8));
+  assert.equal(module.exports.accountValues(sample, [timeline, account], clipped, prices, 'UTC').latest, null);
+  console.log('PASS: estimated equity, overlapping long and short positions, booked exchange rates, gaps, simultaneous balances, snapshots, lows and peak declines.');
+  const offline = offlineArchive('MacIntel', store);
+  await offline.importArchive({ ...archive, accounts: [{...account, positions}] });
+  const backup = await offline.readArchive();
+  assert.equal(backup.accounts[0].positions.rows[0].id, 7);
+  assert.ok(!JSON.stringify(backup).includes('daily-mid'));
+  assert.equal((await offline.readArchive(false)).marketData, undefined);
+  assert.equal(backup.schemaVersion, 3);
+  assert.equal(backup.marketData.contracts.length, 1);
+  assert.equal(backup.marketData.tickers.APPLE, 'AAPL');
+  assert.equal(backup.marketData.contracts[0].terms[key].leverage, 50);
+  assert.ok(!JSON.stringify(backup.marketData).includes('failedOn'));
+  const restoredStore = {}, destination = offlineArchive('Win32', restoredStore);
+  const file = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+  const portable = JSON.parse(await file.text());
+  await destination.importArchive(portable);
+  const restored = await destination.readArchive();
+  assert.deepEqual(JSON.parse(JSON.stringify(restored.marketData)), portable.marketData);
+  assert.equal(restored.accounts[0].verification.status, 'pending');
+  assert.equal(restoredStore['svko-stats:daily-mid:ticker:Test Company'], 'EXM');
+  const existing = restoredStore[alpha.key];
+  assert.equal(existing.assetClass, 'Shares');
+  assert.equal(existing.marketID, 123);
+  assert.equal(existing.betPer, 1);
+  assert.equal(missingPrice(alpha, existing, n(10)), Infinity);
+  assert.equal(missingPrice(later, existing, n(22)), Infinity);
+  assert.equal(missingPrice({ ...alpha, days: new Map([[n(15), { size: 1n }]]) }, existing, n(22)), n(15));
+  assert.equal(streakRows(out.series, restoredStore).rows[0].days.get(n(4)).cents, 112500);
+  assert.deepEqual(JSON.parse(JSON.stringify((await checkArchiveTransfer(restored,'Win32','MacIntel')).marketData)), portable.marketData);
+  console.log('PASS: full JSON transfer includes daily prices, checked gaps, tickers, contract units, margin terms and positions. Normal views omit the cache.');
+
+  const sourceContract = portable.marketData.contracts[0];
+  const more = structuredClone(portable);
+  const newer = more.marketData.contracts[0];
+  newer.prices = { [n(4)]: 195, [n(12)]: 155 };
+  newer.ranges = [[n(9), n(13)], [n(18), n(20)]];
+  newer.terms[key] = { marginPercent: 4, leverage: 25, observedOn: '2026-09-12' };
+  more.marketData.tickers['Test Company'] = 'REV';
+  await destination.importArchive(more);
+  await destination.importArchive(portable);
+  assert.equal(restoredStore[alpha.key].prices[n(4)], 100);
+  assert.equal(restoredStore[alpha.key].prices[n(12)], 155);
+  assert.deepEqual(restoredStore[alpha.key].ranges, [[n(4),n(13)],[n(18),n(21)]]);
+  assert.equal(restoredStore[alpha.key].terms[key].leverage, 25);
+  assert.equal(restoredStore['svko-stats:daily-mid:ticker:Test Company'], 'EXM');
+  const beforeRepeat = structuredClone(restoredStore[alpha.key]);
+  await destination.importArchive(more);
+  await destination.importArchive(archive);
+  await destination.importArchive({ ...archive, schemaVersion: 2, audit: [] });
+  assert.deepEqual(restoredStore[alpha.key], beforeRepeat);
+  console.log('PASS: repeated and legacy imports preserve local prices, newer terms and disjoint checked ranges.');
+
+  const changedContract = changes => ({ ...portable, marketData: { ...portable.marketData, contracts: [{ ...sourceContract, ...changes }] } });
+  const emptyStore = {}, fresh = offlineArchive('MacIntel', emptyStore);
+  for (const bad of [
+    { ...portable, marketData: undefined }, { ...portable, marketData: { contracts: [sourceContract,sourceContract], tickers: {} } },
+    { ...portable, marketData: { contracts: [], tickers: { Alpha: 123 } } },
+    changedContract({ prices: { [n(4)]: 0 } }), changedContract({ prices: { invalid: 1 } }),
+    changedContract({ ranges: [[n(6),n(5)]] }), changedContract({ marketID: '123' }), changedContract({ betPer: -1 }),
+    changedContract({ source: 'other' }), changedContract({ currency: 'usd' }),
+    changedContract({ terms: { [key]: { ...sourceContract.terms[key], leverage: 1234 } } }),
+    changedContract({ terms: { [spread.key]: sourceContract.terms[key] } }),
+  ]) await assert.rejects(fresh.importArchive(bad), /JSON archive/);
+  assert.deepEqual(emptyStore, {});
+  await assert.rejects(destination.importArchive(changedContract({ marketID: 987 })), /Market ID/);
+  await assert.rejects(destination.importArchive(changedContract({ betPer: 100 })), /contract unit/);
+  assert.deepEqual(restoredStore[alpha.key], beforeRepeat);
+  console.log('PASS: invalid market data and conflicting IDs or contract units are rejected before any archive records change.');
+  console.log('PASS: Streaks overlap, clipping, ordering, exits, reentry, partial closes, snapshots, calendar dates, gross value, missing quotes, caching and account guards.');
+}
+
 async function checkFullTab() {
   const source = fs.readFileSync(path.join(__dirname, filename), 'utf8');
   const { preferences } = moduleStub.exports;
@@ -682,6 +1353,7 @@ async function checkFullTab() {
 }
 
 (async () => {
+  await checkStreaks();
   await checkFullTab();
   await checkWarnings();
   for (const [platform, encoding] of [['Win32', 'utf16le'], ['MacIntel', 'utf16le'], ['Win32', 'utf16be'], ['MacIntel', 'utf8']]) {
